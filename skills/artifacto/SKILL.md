@@ -296,7 +296,10 @@ Opened from a local file there is no hook at all, so guard with
 `if (window.artifacto)` only if the page must also work as a plain file.
 
 Limits: keys 1–200 characters, the whole state 64 KB. State is not private —
-anyone with the link can read it and change it, the same as comments.
+anyone with the link can read it and change it, the same as comments. Saves merge
+**per key**, last write wins: give each item its own key (one checkbox, one
+`task-<id>`) when several people may tick the same page at once, rather than one
+array-valued key that two readers would overwrite.
 
 ### From the agent: read before you rewrite
 

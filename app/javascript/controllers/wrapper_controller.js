@@ -61,6 +61,7 @@ export default class extends Controller {
   disconnect() {
     clearTimeout(this.anchorTimeout)
     clearTimeout(this.toastTimeout)
+    clearTimeout(this.stateRetry)
     window.removeEventListener("message", this.onMessage)
   }
 
@@ -354,12 +355,15 @@ export default class extends Controller {
     this.saving = true
     let status = 0
     try {
-      // keepalive: a reader who ticks a box and closes the tab still saves it.
+      const body = JSON.stringify({ state: patch })
       const response = await fetch(this.url("", "state"), {
         method: "PATCH",
-        keepalive: true,
+        // keepalive: a reader who ticks a box and closes the tab still saves it.
+        // It fails a body of 64 KiB or more as a network error, which would read
+        // as offline and be retried forever; without it the server says 422.
+        keepalive: new Blob([ body ]).size < 65536,
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ state: patch })
+        body
       })
       status = response.status
     } catch {
@@ -368,7 +372,8 @@ export default class extends Controller {
     this.saving = false
 
     if (status >= 200 && status < 300) {
-      if (this.stateFailed) this.note("")
+      // A batch the server refused is gone for good, so its note stays up.
+      if (this.stateFailed && !this.stateLost) this.note("")
       this.stateFailed = false
       return this.flushState()
     }
@@ -376,7 +381,15 @@ export default class extends Controller {
     // Said in the bar, because the page itself shows the box ticked either way.
     this.stateFailed = true
     this.note(status === 401 ? "not saved — reload to enter the PIN again" : `changes not saved (${status || "offline"})`)
-    if (status === 0 || status === 429 || status >= 500) this.unsaved = { ...patch, ...this.unsaved }
+    if (status === 0 || status === 429 || status >= 500) {
+      this.unsaved = { ...patch, ...this.unsaved }
+      // The reader may change nothing else to carry it, so try again unprompted.
+      // ponytail: a fixed 5s, no backoff; add one if long outages ever matter.
+      clearTimeout(this.stateRetry)
+      this.stateRetry = setTimeout(() => { if (!this.saving) this.flushState() }, 5000)
+    } else {
+      this.stateLost = true
+    }
   }
 
   // Nothing acknowledges an anchors message, so the pins are the receipt. The

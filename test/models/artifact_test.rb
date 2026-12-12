@@ -116,6 +116,16 @@ class ArtifactTest < ActiveSupport::TestCase
     # <header> is not <head>.
     html = "<!DOCTYPE html><body><header>h</header></body>"
     assert_equal html, Artifact.create_from_source!(html).source_html
+
+    # A "<head>" in a script string is text, not the place for the hook.
+    assert Artifact.create_from_source!(%(<!doctype html><body><script>var t = "<head>";</script></body>))
+      .served_html.start_with?("<!doctype html>#{AgentInjector::OPEN_MARKER}")
+
+    # The newline after <head> is the upload's, and stripping the hook keeps it.
+    html = "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n</head><body></body></html>"
+    artifact = Artifact.create_from_source!(html)
+    assert_equal html, artifact.source_html
+    assert_not artifact.refresh_agent_hook!
   end
 
   test "state writes merge, remove on nil, replace on request, and refuse what does not fit" do
@@ -129,6 +139,7 @@ class ArtifactTest < ActiveSupport::TestCase
     assert_raises(Artifact::InvalidState) { artifact.write_state!([ "a" ]) }
     assert_raises(Artifact::InvalidState) { artifact.write_state!({ "" => 1 }) }
     assert_raises(Artifact::InvalidState) { artifact.write_state!({ "big" => "x" * Artifact::MAX_STATE_BYTES }) }
+    assert_raises(Artifact::InvalidState) { artifact.write_state!({ "a" => [ { "b" => "x\0y" } ] }) }
     assert_equal({ "z" => "only" }, artifact.reload.state)
   end
 

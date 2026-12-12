@@ -8,6 +8,11 @@ class ArtifactsController < ApplicationController
   layout "artifact"
 
   UNLOCK_WINDOW = 10.minutes
+  # The wrapper's own token, for the comments and state APIs. Long enough for a
+  # reader working down a checklist all afternoon: each tick is a state write,
+  # and with the 10-minute window every one after it would be refused and lost.
+  # Never put in a URL the frame sees, so it does not widen what the frame has.
+  API_WINDOW = 12.hours
 
   before_action :load_artifact
   helper_method :fullscreen
@@ -23,6 +28,7 @@ class ArtifactsController < ApplicationController
     @unlock_token = valid_unlock_token
     @needs_pin = @artifact.pin? && @unlock_token.nil?
     @iframe_src = content_url_for(@artifact, token: @unlock_token) unless @needs_pin
+    @api_token = pin_verifier.generate(@artifact.slug, expires_in: API_WINDOW) if @unlock_token
   end
 
   def unlock

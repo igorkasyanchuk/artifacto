@@ -9,7 +9,7 @@
     nothing is framed yet to give the room to. %>
 <div class="viewer <%= "is-fullscreen" if fullscreen && !@needs_pin %>"
      data-controller="wrapper" data-wrapper-slug-value="<%= @artifact.slug %>"
-     data-wrapper-token-value="<%= @unlock_token %>"
+     data-wrapper-token-value="<%= @api_token %>"
      <% unless @needs_pin %>data-wrapper-state-value="<%= @artifact.state.to_json %>"<% end %>
      data-action="click@document->wrapper#dismissMenu blur@window->wrapper#dismissMenu
                   keydown@document->wrapper#key">

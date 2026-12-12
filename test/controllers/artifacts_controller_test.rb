@@ -80,6 +80,12 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @artifact.slug, verifier.verified(CGI.unescape(handed_out))
     assert_not_equal CGI.unescape(arrived_with.to_s), handed_out,
       "the overlay holds this for as long as the page stays open, so it must not inherit the arriving token's remaining life"
+
+    # Every checkbox ticked on a locked page is an API write with this token, so
+    # it has to outlast the 10-minute unlock window; the frame never sees it.
+    assert_not_includes response.body[/<iframe[^>]*>/], handed_out
+    travel ArtifactsController::UNLOCK_WINDOW + 1.minute
+    assert_equal @artifact.slug, verifier.verified(CGI.unescape(handed_out))
   end
 
   test "a pinned artifact asks for the PIN before framing anything" do

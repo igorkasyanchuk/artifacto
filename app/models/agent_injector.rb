@@ -14,7 +14,9 @@ module AgentInjector
   VERSION = 11
   OPEN_MARKER = "<!--artifacto:agent-->"
   CLOSE_MARKER = "<!--/artifacto:agent-->"
-  BLOCK = /#{Regexp.escape(OPEN_MARKER)}.*?#{Regexp.escape(CLOSE_MARKER)}\n?/m
+  # No trailing \n?: the block is spliced in after <head>, where the upload's own
+  # newline usually follows, and stripping that would change the source.
+  BLOCK = /#{Regexp.escape(OPEN_MARKER)}.*?#{Regexp.escape(CLOSE_MARKER)}/m
 
   # Where the hook goes, best first. At the top rather than before </body>: it
   # defines window.artifacto, and the artifact's own scripts have to find it
@@ -43,7 +45,10 @@ module AgentInjector
     def inject(html)
       return html if html.include?(OPEN_MARKER)
 
-      index = OPENINGS.lazy.filter_map { |opening| html.match(opening)&.end(0) }.first || 0
+      # Only the prologue: a "<head>" in a script string further down is text, and
+      # splicing the hook into it would end that script early.
+      prologue = html[0, html.index(/<(?:body|script|style)\b/i) || html.length]
+      index = OPENINGS.lazy.filter_map { |opening| prologue.match(opening)&.end(0) }.first || 0
       html.dup.insert(index, block)
     end
 

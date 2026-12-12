@@ -322,7 +322,13 @@
   // answer, and both are throttled — the retry to 500ms, the re-measure to a
   // frame — so an artifact that animates its own DOM costs no more than a scroll.
   if (window.MutationObserver) {
-    new MutationObserver(function () {
+    new MutationObserver(function (records) {
+      // A <select> filled by script after the restore has only now got the
+      // option its stored value names, so it is restored again.
+      for (var i = 0; i < records.length; i++) {
+        var select = records[i].target.closest && records[i].target.closest("select");
+        if (select) applied.delete(select);
+      }
       scheduleRetry();
       scheduleReport();
       bind(false);
@@ -351,6 +357,7 @@
   var flushTimer = null;
   var applying = false;
   var applied = new WeakSet();
+  var echoed = null;  // keys whose restore fired events this turn
   var resolveReady;
   var ready = new Promise(function (resolve) { resolveReady = resolve; });
 
@@ -379,16 +386,33 @@
 
   function emit() {
     var snapshot = copy(state);
-    for (var i = 0; i < listeners.length; i++) {
-      try { listeners[i](snapshot); } catch (e) { console.error(e); }
+    // The list as it stands: a listener that unsubscribes replaces it, and
+    // walking the new one would skip whichever listener came next.
+    var current = listeners;
+    for (var i = 0; i < current.length; i++) {
+      try { current[i](snapshot); } catch (e) { console.error(e); }
     }
   }
 
-  function write(key, value, delay) {
+  // source is the control the reader just used, if any.
+  function write(key, value, delay, source) {
     key = String(key);
+    // The server refuses a whole batch over one bad key, so it stops here.
+    if (!key || key.length > 200) {
+      console.error("artifacto: a key is 1 to 200 characters, not " + JSON.stringify(key));
+      return;
+    }
     value = copy(value);
     if (value === undefined) value = null;
-    if (same(has(key) ? state[key] : null, value)) return;
+    if (same(has(key) ? state[key] : null, value)) {
+      // A tick or a pick fires input and then change, and a text field's change
+      // is its blur: either way the wait for a pause is over.
+      if (flushTimer && !delay) {
+        clearTimeout(flushTimer);
+        flushTimer = setTimeout(flush, 0);
+      }
+      return;
+    }
 
     if (value === null) delete state[key];
     else state[key] = value;
@@ -396,7 +420,9 @@
 
     clearTimeout(flushTimer);
     flushTimer = setTimeout(flush, delay);
-    applyKey(key);
+    // Not back into the control being typed in: a number field showing "-0"
+    // would be rewritten to "0" under the reader's cursor.
+    applyKey(key, source);
     emit();
   }
 
@@ -466,7 +492,7 @@
   // counter) catch up. onControl ignores those events: a stored value the page
   // cannot show — an option a later version dropped — must stay stored, not be
   // overwritten by whatever the control fell back to.
-  function applyControl(el) {
+  function applyControl(el, quiet) {
     var key = el.getAttribute("data-artifacto");
     if (!has(key)) return;
 
@@ -500,26 +526,41 @@
     }
 
     if (!changed) return;
+    // An artifact that redraws its controls on change gets fresh ones, which the
+    // observer restores, which fires change again, forever. The first restore of
+    // a key in a turn is the catch-up; one the observer brings after it is that
+    // echo, and is put back without events.
+    if (quiet && echoed && echoed.has(key)) return;
+    if (!echoed) {
+      echoed = new Set();
+      setTimeout(function () { echoed = null; }, 0);
+    }
+    echoed.add(key);
+
+    // Saved and put back, not cleared: a listener can restore another control
+    // while this one is still dispatching.
+    var was = applying;
     applying = true;
     try {
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     } finally {
-      applying = false;
+      applying = was;
     }
   }
 
-  function applyEach(elements) {
+  function applyEach(elements, quiet) {
     for (var i = 0; i < elements.length; i++) {
       applied.add(elements[i]);
       // One odd control must not stop the rest being restored.
-      try { applyControl(elements[i]); } catch (e) { console.error(e); }
+      try { applyControl(elements[i], quiet); } catch (e) { console.error(e); }
     }
   }
 
-  function applyKey(key) {
+  function applyKey(key, except) {
     if (!synced) return;
-    applyEach(document.querySelectorAll("[data-artifacto=\"" + CSS.escape(key) + "\"]"));
+    var elements = document.querySelectorAll("[data-artifacto=\"" + CSS.escape(key) + "\"]");
+    applyEach([].filter.call(elements, function (el) { return el !== except; }), false);
   }
 
   // Restores every bound control once, and then any the artifact adds later —
@@ -534,19 +575,23 @@
     for (var i = 0; i < elements.length; i++) {
       if (!applied.has(elements[i])) fresh.push(elements[i]);
     }
-    applyEach(fresh);
+    applyEach(fresh, !all);
   }
 
   // Typing is saved once the reader pauses; a click, a pick or a blur at once.
   function onControl(event) {
     var el = event.target;
     if (applying || !el || !el.hasAttribute || !el.hasAttribute("data-artifacto")) return;
+    // The parser fires toggle for a <details open> before its stored state is
+    // put back; taken as the reader's, it would reopen the section on every
+    // visit. Only a control that has been restored speaks for the reader.
+    if (event.type === "toggle" && !applied.has(el)) return;
 
     var key = el.getAttribute("data-artifacto");
     var value = readControl(el, key);
     if (value === undefined) return;
 
-    write(key, value, event.type === "input" ? TYPING_MS : 0);
+    write(key, value, event.type === "input" ? TYPING_MS : 0, el);
   }
 
   document.addEventListener("input", onControl, true);

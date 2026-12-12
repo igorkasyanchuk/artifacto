@@ -163,6 +163,11 @@ class Artifact < ApplicationRecord
   # replace: true swaps the whole thing. Under a row lock, so two readers ticking
   # different boxes at the same moment both land. Returns the state as stored.
   #
+  # ponytail: the merge is per key, so within one key the last write wins — two
+  # readers ticking different members of one checkbox set (an array) at the same
+  # moment keep only the later tick. One key per item avoids it, and the skill
+  # says so; add server-side array add/remove if shared sets ever matter.
+  #
   # update_all, not save: saving validates content, which this record may not
   # have loaded, and a state write must not move updated_at — that is the ETag
   # of the body, which did not change.
@@ -171,6 +176,8 @@ class Artifact < ApplicationRecord
     if changes.keys.any? { |key| key.empty? || key.length > MAX_STATE_KEY }
       raise InvalidState, "state keys must be 1 to #{MAX_STATE_KEY} characters"
     end
+    # Postgres cannot store \u0000 in jsonb and would answer with a 500.
+    raise InvalidState, "state cannot hold a NUL character" if nul?(changes)
 
     self.class.transaction do
       stored = replace ? {} : self.class.lock.where(id: id).pick(:state)
@@ -222,6 +229,15 @@ class Artifact < ApplicationRecord
   end
 
   private
+    def nul?(value)
+      case value
+      when String then value.include?("\0")
+      when Hash then value.any? { |key, item| nul?(key) || nul?(item) }
+      when Array then value.any? { |item| nul?(item) }
+      else false
+      end
+    end
+
     # HTML is served untouched — sanitizing it would break every interactive
     # artifact. Isolation (separate origin + CSP) is the boundary, not scrubbing.
     # Markdown is ours, so we render and sanitize it and it never runs foreign JS.
