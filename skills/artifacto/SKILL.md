@@ -1,6 +1,6 @@
 ---
 name: artifacto
-description: Publish a self-contained HTML or Markdown file to Artifacto and get a shareable public link, then read the comments readers leave on it. Use when the user asks to share, publish, host, or send someone a page, report, dashboard, chart, or mockup you just generated; when they ask to update or take down a page you published earlier; and when they ask what feedback a published page has received.
+description: Publish a self-contained HTML or Markdown file to Artifacto and get a shareable public link, then read the comments readers leave on it and the state they saved on it (ticked checkboxes, picked options, typed notes). Use when the user asks to share, publish, host, or send someone a page, report, dashboard, chart, checklist, or mockup you just generated; when they ask to update or take down a page you published earlier; when they want a page that remembers what they click or type; and when they ask what feedback or progress a published page has.
 ---
 
 # Artifacto
@@ -161,15 +161,10 @@ media must arrive as `data:` URIs.
 | `<form>` submit, `mailto:` | blocked by `form-action 'none'` |
 | `<a href="https://…">`, `target="_blank"`, `window.open` | no top-level navigation and no popups: an artifact cannot take the viewer anywhere |
 | a download link, `<a download>` | no `allow-downloads` in the sandbox |
-| `localStorage`, `sessionStorage`, `IndexedDB` | **throws** on an instance in single-origin mode, where the sandbox withholds `allow-same-origin`. Never assume it exists |
+| `localStorage`, `sessionStorage`, `IndexedDB` | **throws** on an instance in single-origin mode, where the sandbox withholds `allow-same-origin`. Never assume it exists — use `window.artifacto` (see **Saved state**) for anything that must survive a reload |
 
-Storage is the one that throws rather than no-ops, so it takes a real guard:
-
-```js
-function store(key, value) {
-  try { localStorage.setItem(key, value); } catch (e) { /* opaque origin */ }
-}
-```
+Storage is the one that throws rather than no-ops. For anything worth keeping, use
+the state SDK below instead: it survives reloads, other readers and your next `PUT`.
 
 ### Charts and SVG
 
@@ -231,7 +226,8 @@ Canvas, WebGL, `matchMedia`, `requestAnimationFrame`.
   script reveals it, one thrown exception hides that content permanently.
 - The page already carries an injected hook that talks to the wrapper over
   `postMessage`. Do not add your own listener for `artifacto:*` messages, and do not
-  postMessage to the parent yourself.
+  postMessage to the parent yourself. The same hook defines `window.artifacto`
+  (see **Saved state**) before any of your scripts run.
 
 ### Two policies, not one
 
@@ -241,6 +237,105 @@ per-request nonce, `style-src 'self'`, `connect-src 'self'`. Nothing you put in 
 artifact can relax it, and a CSP error naming `turbo`, `stimulus` or the app's own
 assets comes from that page, not from yours. Reading a console error inside the
 frame, check which document it came from before changing the artifact.
+
+## Saved state: pages that remember what readers do
+
+A checklist, a set of cards to mark done, a form of notes: anything a reader
+clicks, picks or types can be saved on the server beside the artifact. It comes
+back on reload, it is the same for every reader of the link, and it **survives a
+`PUT`** — publish a new version and the boxes stay ticked, as long as the keys
+stay the same.
+
+### In the page: `data-artifacto="key"`
+
+Put the attribute on a control and it is restored and saved with no script at all:
+
+```html
+<label><input type="checkbox" data-artifacto="task-invoice-42"> Send invoice #42</label>
+<select data-artifacto="priority"><option>low</option><option>high</option></select>
+<textarea data-artifacto="notes"></textarea>
+<details data-artifacto="faq-open"><summary>FAQ</summary>…</details>
+```
+
+| Control | Stored as |
+|---|---|
+| checkbox without a `value` attribute | `true` / `false` |
+| checkboxes sharing a key, each with a `value` | array of the ticked values |
+| radios sharing a key | the checked radio's `value` |
+| `<select>` | its value; `<select multiple>`: array |
+| `type="number"`, `type="range"` | number (`null` when empty) |
+| text, email, date, color, `<textarea>`… | string |
+| `<details>` | `true` when open |
+
+Text is saved once the reader pauses typing; a click or a pick at once. Controls a
+script adds later (cards rendered from data) are restored too. When a value is
+restored the control fires `input` and `change`, so your own listeners (a "3 of 10
+done" counter) catch up without extra code. Style done items with CSS, no script:
+`.card:has(input:checked) { opacity: .5 }`.
+
+**Keys are the contract.** Derive each key from the item's own stable identity
+(`task-<id>`, `card-<slug>`), never from its position: a key like `card-3` points
+at whatever happens to be third in the next version. Keep the key when you
+reword an item; change it only when the item really is a different one.
+
+### In script: `window.artifacto`
+
+For anything a control does not cover (a custom toggle, a drag order, a counter):
+
+```js
+artifacto.ready.then(function (state) { render(state); });  // stored state, page parsed
+artifacto.onChange(render);          // state arrives, and after every change
+artifacto.get("order", []);          // a value, or the fallback
+artifacto.set("order", ["b", "a"]);  // any JSON value; null removes the key
+artifacto.all();                     // the whole state
+```
+
+`ready` always resolves, even unframed (the `raw_url` opened directly), where
+there is no wrapper to save to: it resolves empty and changes stay in memory.
+Opened from a local file there is no hook at all, so guard with
+`if (window.artifacto)` only if the page must also work as a plain file.
+
+Limits: keys 1–200 characters, the whole state 64 KB. State is not private —
+anyone with the link can read it and change it, the same as comments.
+
+### From the agent: read before you rewrite
+
+When the user asks to update a page that has state, **read it first**, so the
+new version is written with what the reader did in mind (move finished cards to a
+"done" column, drop items they ticked, report progress):
+
+```bash
+curl -sS "${ARTIFACTO_URL:-https://artifacto.igorkasyanchuk.com}/api/v1/artifacts/$SLUG/state"
+```
+
+```json
+{ "state": { "task-invoice-42": true, "priority": "high", "notes": "call Dana" } }
+```
+
+No token needed to read — unless the artifact has a PIN, in which case pass
+`-H "Authorization: Bearer $TOKEN"`.
+
+Change some keys (anyone can; `null` removes a key):
+
+```bash
+curl -sS -X PATCH -H "Content-Type: application/json" \
+  -d '{"state": {"task-new-7": true, "task-dropped-3": null}}' \
+  "${ARTIFACTO_URL:-https://artifacto.igorkasyanchuk.com}/api/v1/artifacts/$SLUG/state"
+```
+
+Replace the whole state — renaming keys after a redesign, or clearing it with
+`{"state": {}}` — takes the edit token:
+
+```bash
+curl -sS -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"state": {"task-invoice-42": true}}' \
+  "${ARTIFACTO_URL:-https://artifacto.igorkasyanchuk.com}/api/v1/artifacts/$SLUG/state"
+```
+
+Bodies are JSON only, `{"state": {…}}` both ways, so the output of a `GET` can be
+edited and sent straight back with `PUT`. State belongs to the artifact: a
+brand-new upload (a new slug) starts empty, so carry it over with a `GET` on the
+old one and a `PUT` on the new one if you ever have to re-create instead of update.
 
 ## Read the comments
 
@@ -309,6 +404,6 @@ the artifact has a PIN, in which case pass `-H "Authorization: Bearer $TOKEN"`.
 | 404 | No such artifact |
 | 410 | Expired and deleted — upload a fresh one |
 | 413 | Over 5 MB — inline fewer or smaller images |
-| 422 | Empty body, invalid UTF-8, or `expires_in_days` outside 1–30 |
+| 422 | Empty body, invalid UTF-8, or `expires_in_days` outside 1–30; for state, a body that is not `{"state": {…}}`, a bad key, or over 64 KB |
 | 429 | Rate limited — wait, do not retry in a loop |
 | 451 | Blocked: taken down after an abuse report, or byte-identical to something already taken down |

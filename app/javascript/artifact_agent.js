@@ -1,7 +1,11 @@
-// Injected into every served artifact. The artifact side of the comment channel:
-// it reports where the reader clicked, and it resolves stored anchors back to
-// live elements so the wrapper can draw pins over the frame. It never receives a
-// comment body — text stays on the app origin.
+// Injected at the top of every served artifact. Two things live here:
+//
+// - The artifact side of the comment channel: it reports where the reader
+//   clicked, and it resolves stored anchors back to live elements so the wrapper
+//   can draw pins over the frame. It never receives a comment body — text stays
+//   on the app origin.
+// - window.artifacto, the state SDK: what the reader does on the page is saved
+//   beside the artifact and handed back on the next visit. See the state section.
 (function () {
   var PARENT_ORIGIN = "__PARENT_ORIGIN__";
 
@@ -263,6 +267,8 @@
       report();
     } else if (data.type === "artifacto:reveal") {
       reveal(data.key, data.fy);
+    } else if (data.type === "artifacto:state") {
+      receive(data.state);
     }
   });
 
@@ -319,7 +325,271 @@
     new MutationObserver(function () {
       scheduleRetry();
       scheduleReport();
+      bind(false);
     }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   }
+  // ---- State: window.artifacto ----------------------------------------------
+  //
+  // What the reader does on the page — a ticked box, a picked option, a typed
+  // note — saved on the server beside the artifact, so a reload, the next reader
+  // and the next PUT of the page all start from it. The frame cannot reach the
+  // network, so it all goes through the wrapper: it hands over the stored state
+  // when this script says it is ready, and saves each change reported back.
+  //
+  // Two ways in. Declarative: data-artifacto="key" on an input, select, textarea
+  // or <details>, and the control is restored and saved with no script at all.
+  // Programmatic: artifacto.get / set / all / onChange / ready, for anything a
+  // control does not cover.
+
+  var BOUND = "[data-artifacto]";
+  var TYPING_MS = 400;
+
+  var state = {};
+  var unsent = {};  // changes not yet handed to the wrapper; null removes a key
+  var synced = false;
+  var listeners = [];
+  var flushTimer = null;
+  var applying = false;
+  var applied = new WeakSet();
+  var resolveReady;
+  var ready = new Promise(function (resolve) { resolveReady = resolve; });
+
+  // Every value crosses as JSON, so what is stored is exactly what a reload
+  // hands back, and nothing the artifact holds aliases what is stored.
+  function copy(value) {
+    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }
+
+  function same(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  function has(key) {
+    return Object.prototype.hasOwnProperty.call(state, key);
+  }
+
+  function hasParent() {
+    return window.parent !== window;
+  }
+
+  function whenParsed(fn) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn);
+    else fn();
+  }
+
+  function emit() {
+    var snapshot = copy(state);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](snapshot); } catch (e) { console.error(e); }
+    }
+  }
+
+  function write(key, value, delay) {
+    key = String(key);
+    value = copy(value);
+    if (value === undefined) value = null;
+    if (same(has(key) ? state[key] : null, value)) return;
+
+    if (value === null) delete state[key];
+    else state[key] = value;
+    unsent[key] = value;
+
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(flush, delay);
+    applyKey(key);
+    emit();
+  }
+
+  // Held until the wrapper has answered: a change made before then is merged
+  // over the stored state when it arrives, and sent with it.
+  function flush() {
+    flushTimer = null;
+    if (!synced || !hasParent() || !Object.keys(unsent).length) return;
+
+    send({ type: "artifacto:state:set", patch: unsent });
+    unsent = {};
+  }
+
+  // Only the first answer counts. The wrapper sends the state more than once to
+  // be sure one arrives, and a later copy would undo whatever the reader did in
+  // between.
+  function receive(stored) {
+    if (synced) return;
+    synced = true;
+
+    state = stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+    for (var key in unsent) {
+      if (unsent[key] === null) delete state[key];
+      else state[key] = unsent[key];
+    }
+    flush();
+    whenParsed(function () {
+      bind(true);
+      emit();
+      resolveReady(copy(state));
+    });
+  }
+
+  // ---- Controls
+
+  function kind(el) {
+    if (el.nodeName === "DETAILS") return "details";
+    if (el.nodeName === "SELECT") return el.multiple ? "multiple" : "text";
+    var type = (el.type || "").toLowerCase();
+    if (type === "checkbox") return el.hasAttribute("value") ? "set" : "checkbox";
+    if (type === "radio") return "radio";
+    if (type === "number" || type === "range") return "number";
+    if (type === "file") return null;
+    return "text";
+  }
+
+  // What a control says, as the JSON type that fits it. Checkboxes that share a
+  // key and carry a value attribute are a set: an array of the ticked values.
+  function readControl(el, key) {
+    switch (kind(el)) {
+      case "details": return el.open;
+      case "checkbox": return el.checked;
+      case "set":
+        var list = (Array.isArray(state[key]) ? state[key] : []).filter(function (v) { return v !== el.value; });
+        if (el.checked) list.push(el.value);
+        return list;
+      case "radio": return el.checked ? el.value : undefined;
+      case "multiple": return [].map.call(el.selectedOptions, function (option) { return option.value; });
+      case "number": return el.value === "" ? null : Number(el.value);
+      case "text": return el.value;
+      default: return undefined;
+    }
+  }
+
+  // Puts a stored value back into a control, and fires the events a reader's
+  // own change would have, so the artifact's listeners (a "3 of 10 done"
+  // counter) catch up. onControl ignores those events: a stored value the page
+  // cannot show — an option a later version dropped — must stay stored, not be
+  // overwritten by whatever the control fell back to.
+  function applyControl(el) {
+    var key = el.getAttribute("data-artifacto");
+    if (!has(key)) return;
+
+    var value = state[key];
+    var changed = false;
+    var mode = kind(el);
+
+    if (mode === "details") {
+      // Setting open fires toggle on its own.
+      el.open = !!value;
+      return;
+    } else if (mode === "checkbox" || mode === "set" || mode === "radio") {
+      var checked = mode === "checkbox" ? !!value
+        : mode === "set" ? Array.isArray(value) && value.indexOf(el.value) !== -1
+        : value === el.value;
+      changed = el.checked !== checked;
+      el.checked = checked;
+      // A radio that is switched off by another fires nothing natively either.
+      if (mode === "radio" && !checked) changed = false;
+    } else if (mode === "multiple") {
+      var values = Array.isArray(value) ? value.map(String) : [];
+      for (var i = 0; i < el.options.length; i++) {
+        var selected = values.indexOf(el.options[i].value) !== -1;
+        if (el.options[i].selected !== selected) changed = true;
+        el.options[i].selected = selected;
+      }
+    } else if (mode) {
+      var text = value == null ? "" : String(value);
+      changed = el.value !== text;
+      if (changed) el.value = text;
+    }
+
+    if (!changed) return;
+    applying = true;
+    try {
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } finally {
+      applying = false;
+    }
+  }
+
+  function applyEach(elements) {
+    for (var i = 0; i < elements.length; i++) {
+      applied.add(elements[i]);
+      // One odd control must not stop the rest being restored.
+      try { applyControl(elements[i]); } catch (e) { console.error(e); }
+    }
+  }
+
+  function applyKey(key) {
+    if (!synced) return;
+    applyEach(document.querySelectorAll("[data-artifacto=\"" + CSS.escape(key) + "\"]"));
+  }
+
+  // Restores every bound control once, and then any the artifact adds later —
+  // the mutation observer above calls this. Not while the document is still
+  // parsing: a <select> arrives before its options.
+  function bind(all) {
+    if (!synced || document.readyState === "loading") return;
+    if (all) applied = new WeakSet();
+
+    var fresh = [];
+    var elements = document.querySelectorAll(BOUND);
+    for (var i = 0; i < elements.length; i++) {
+      if (!applied.has(elements[i])) fresh.push(elements[i]);
+    }
+    applyEach(fresh);
+  }
+
+  // Typing is saved once the reader pauses; a click, a pick or a blur at once.
+  function onControl(event) {
+    var el = event.target;
+    if (applying || !el || !el.hasAttribute || !el.hasAttribute("data-artifacto")) return;
+
+    var key = el.getAttribute("data-artifacto");
+    var value = readControl(el, key);
+    if (value === undefined) return;
+
+    write(key, value, event.type === "input" ? TYPING_MS : 0);
+  }
+
+  document.addEventListener("input", onControl, true);
+  document.addEventListener("change", onControl, true);
+  // toggle does not bubble; capture still sees it.
+  document.addEventListener("toggle", onControl, true);
+
+  // A reader closing the tab right after a click: hand over what is waiting.
+  window.addEventListener("pagehide", flush);
+
+  window.artifacto = {
+    // Resolves with the stored state once it has arrived and the page has
+    // parsed. Unframed (the raw URL opened directly), there is no wrapper to ask:
+    // it resolves empty and changes stay in memory.
+    ready: ready,
+    get: function (key, fallback) {
+      key = String(key);
+      return has(key) ? copy(state[key]) : fallback;
+    },
+    // Any JSON value. null or undefined removes the key.
+    set: function (key, value) { write(key, value, 0); },
+    all: function () { return copy(state); },
+    // fn(state) once the stored state arrives, then after every change.
+    // Returns a function that unsubscribes.
+    onChange: function (fn) {
+      listeners.push(fn);
+      return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
+    }
+  };
+
+  if (!hasParent()) {
+    receive({});
+  } else {
+    // A wrapper that never answers must not leave the page waiting forever on
+    // ready. A late answer still lands: onChange hears it again.
+    setTimeout(function () {
+      whenParsed(function () {
+        if (synced) return;
+        emit();
+        resolveReady(copy(state));
+      });
+    }, 3000);
+  }
+
   send({ type: "artifacto:ready" });
 })();

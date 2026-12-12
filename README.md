@@ -80,6 +80,18 @@ Uploaded HTML is never sanitized — stripping `<script>` would break every
 interactive artifact. Markdown is different: we render it, so it is sanitized and
 gets a much stricter policy.
 
+### Saved state
+
+An artifact can remember what its readers do — a ticked box, a picked option, a
+typed note — through `window.artifacto`, which the injected hook defines, or a
+`data-artifacto="key"` attribute on a control. The frame still cannot reach the
+network: the wrapper page hands it the stored state over `postMessage` and saves
+what it reports back to `/api/v1/artifacts/:slug/state`. State lives in
+`artifacts.state` (jsonb, 64 KB cap), beside the body rather than in it, so a `PUT`
+of a new version keeps it. Like comments, anyone holding the link can read and
+change it; replacing it wholesale takes the edit token. `skills/artifacto/SKILL.md`
+documents the SDK and the API.
+
 ## Local development
 
 ```bash

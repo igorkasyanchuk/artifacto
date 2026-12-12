@@ -10,6 +10,7 @@
 <div class="viewer <%= "is-fullscreen" if fullscreen && !@needs_pin %>"
      data-controller="wrapper" data-wrapper-slug-value="<%= @artifact.slug %>"
      data-wrapper-token-value="<%= @unlock_token %>"
+     <% unless @needs_pin %>data-wrapper-state-value="<%= @artifact.state.to_json %>"<% end %>
      data-action="click@document->wrapper#dismissMenu blur@window->wrapper#dismissMenu
                   keydown@document->wrapper#key">
   <header class="bar">
@@ -96,14 +97,15 @@
       <%# The frame's own load event is the only moment its message listener is
           certainly attached: artifacto:ready can be sent before Stimulus has
           connected here, and the send that follows the comments fetch races the
-          frame's parser. Sending again here costs one postMessage. %>
+          frame's parser. Sending again here costs one postMessage — for the
+          anchors and for the saved state alike. %>
       <%# The sandbox attribute, not only the CSP header: the header covers the
           first document alone, while the attribute holds for anything the frame
           navigates itself to. Nothing stops a frame loading an outside page, but that
           page stays opaque, popup-less and unable to navigate the top window. %>
       <iframe class="frame" src="<%= @iframe_src %>" data-wrapper-target="frame"
               sandbox="<%= RawController.sandbox_flags %>"
-              data-action="load->wrapper#sendAnchors"
+              data-action="load->wrapper#sendAnchors load->wrapper#sendState"
               title="<%= @artifact.title.presence || "Artifact" %>"></iframe>
 
       <%# Pins and threads are drawn here, on the app origin. The artifact only

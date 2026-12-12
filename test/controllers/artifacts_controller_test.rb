@@ -23,6 +23,16 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     assert_no_match %r{modulepreload[^>]*turbo}, response.body
   end
 
+  test "the wrapper carries the saved state for the frame, but not past a PIN" do
+    @artifact.write_state!({ "card-1" => true })
+    get "/a/#{@artifact.slug}"
+    assert_includes response.body, %(data-wrapper-state-value="{&quot;card-1&quot;:true}")
+
+    @artifact.update!(pin: "123456")
+    get "/a/#{@artifact.slug}"
+    assert_not_includes response.body, "card-1"
+  end
+
   test "the landing page still gets the full application layout" do
     get "/"
 

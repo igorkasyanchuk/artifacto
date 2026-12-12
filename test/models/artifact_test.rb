@@ -102,6 +102,36 @@ class ArtifactTest < ActiveSupport::TestCase
     assert_equal Digest::SHA256.hexdigest(HTML), artifact.sha256
   end
 
+  test "the hook goes in at the top, so the artifact's own scripts find window.artifacto" do
+    served = Artifact.create_from_source!(%(<!DOCTYPE html><html><head><title>t</title></head><body><script>artifacto.get("a")</script></body></html>)).served_html
+    assert served.start_with?("<!DOCTYPE html><html><head>#{AgentInjector::OPEN_MARKER}")
+
+    # No <head>: after <html>, then after the doctype, which must stay first.
+    assert Artifact.create_from_source!("<!doctype html><html lang=\"uk\"><p>x</p>").served_html
+      .start_with?("<!doctype html><html lang=\"uk\">#{AgentInjector::OPEN_MARKER}")
+    assert Artifact.create_from_source!("<!doctype html><p>x</p>").served_html
+      .start_with?("<!doctype html>#{AgentInjector::OPEN_MARKER}")
+    assert Artifact.create_from_source!("<p>x</p>").served_html.start_with?(AgentInjector::OPEN_MARKER)
+
+    # <header> is not <head>.
+    html = "<!DOCTYPE html><body><header>h</header></body>"
+    assert_equal html, Artifact.create_from_source!(html).source_html
+  end
+
+  test "state writes merge, remove on nil, replace on request, and refuse what does not fit" do
+    artifact = Artifact.create_from_source!(HTML)
+
+    assert_equal({ "a" => true, "b" => [ "x" ] }, artifact.write_state!({ "a" => true, "b" => [ "x" ] }))
+    assert_equal({ "b" => [ "x" ], "c" => 1 }, artifact.write_state!({ "a" => nil, "c" => 1 }))
+    assert_equal({ "z" => "only" }, artifact.write_state!({ "z" => "only" }, replace: true))
+    assert_equal({ "z" => "only" }, artifact.reload.state)
+
+    assert_raises(Artifact::InvalidState) { artifact.write_state!([ "a" ]) }
+    assert_raises(Artifact::InvalidState) { artifact.write_state!({ "" => 1 }) }
+    assert_raises(Artifact::InvalidState) { artifact.write_state!({ "big" => "x" * Artifact::MAX_STATE_BYTES }) }
+    assert_equal({ "z" => "only" }, artifact.reload.state)
+  end
+
   test "refreshing an artifact that already has the current hook changes nothing" do
     artifact = Artifact.create_from_source!(HTML)
 

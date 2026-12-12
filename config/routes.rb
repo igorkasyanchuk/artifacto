@@ -43,6 +43,7 @@ Rails.application.routes.draw do
       resources :artifacts, only: %i[create show update destroy], param: :slug do
         patch "extend", to: "artifacts#renew", on: :member
         resources :comments, only: %i[index create destroy]
+        resource :state, only: %i[show update]
       end
     end
   end

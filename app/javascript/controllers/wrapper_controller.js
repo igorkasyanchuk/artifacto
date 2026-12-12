@@ -31,22 +31,31 @@ const remember = (key, value) => {
 // The frame resolves anchors and reports coordinates; every comment body lives
 // here and is written with textContent, so reader text never becomes markup and
 // never crosses back into the artifact.
+//
+// It also carries the artifact's saved state (window.artifacto), which is the
+// opposite case: that data belongs to the artifact, so it goes into the frame,
+// and what the frame reports back is saved for it. None of it is rendered here.
 export default class extends Controller {
   static targets = [
     "frame", "overlay", "panel", "quote", "list", "body", "author", "count", "toggle", "error",
     "drawer", "entries", "toast", "pins", "status", "listToggle", "closeBar", "restore"
   ]
-  static values = { slug: String, token: String }
+  static values = { slug: String, token: String, state: Object }
 
   connect() {
     this.pins = new Map()
     this.groups = new Map()
     this.placed = new Set()
     this.mode = false
+    this.state = this.stateValue
+    this.unsaved = {}
     if (this.hasAuthorTarget) this.authorTarget.value = recall(AUTHOR_KEY) || ""
     this.onMessage = this.onMessage.bind(this)
     window.addEventListener("message", this.onMessage)
-    if (this.hasFrameTarget) this.load()
+    if (this.hasFrameTarget) {
+      this.load()
+      this.sendState()
+    }
   }
 
   disconnect() {
@@ -132,8 +141,8 @@ export default class extends Controller {
   // The token is only present on a PIN-locked artifact, and only after the PIN
   // has been entered. It expires well before the page does, so a comment posted
   // hours later fails with 401 rather than silently escaping the lock.
-  url(suffix = "") {
-    const base = `/api/v1/artifacts/${this.slugValue}/comments${suffix}`
+  url(suffix = "", resource = "comments") {
+    const base = `/api/v1/artifacts/${this.slugValue}/${resource}${suffix}`
     return this.tokenValue ? `${base}?t=${encodeURIComponent(this.tokenValue)}` : base
   }
 
@@ -280,8 +289,11 @@ export default class extends Controller {
     const data = event.data
     if (!data || typeof data.type !== "string" || !data.type.startsWith("artifacto:")) return
 
-    if (data.type === "artifacto:ready") this.sendAnchors()
-    else if (data.type === "artifacto:anchor") this.compose(data)
+    if (data.type === "artifacto:ready") {
+      this.sendAnchors()
+      this.sendState()
+    } else if (data.type === "artifacto:anchor") this.compose(data)
+    else if (data.type === "artifacto:state:set") this.saveState(data.patch)
     else if (data.type === "artifacto:positions" && Array.isArray(data.positions)) {
       this.place(data.positions)
       if (data.revealed != null && data.revealed === this.revealing) this.landed()
@@ -307,6 +319,64 @@ export default class extends Controller {
 
     this.attempts += 1
     this.anchorTimeout = setTimeout(() => this.chase(), 1000)
+  }
+
+  // Sent on connect, on the frame's ready and on its load: whichever comes
+  // first finds the frame listening, and it keeps only the first. What is sent
+  // is this page's copy with every change since it loaded, so a frame that
+  // reloads itself does not get the state as it was when the page did.
+  sendState() {
+    this.post({ type: "artifacto:state", state: this.state })
+  }
+
+  // One request at a time, so two saves of the same key cannot land out of
+  // order. Whatever arrives meanwhile, or failed for a reason that may pass,
+  // rides along with the next one. Never rendered: this is the frame's data.
+  saveState(patch) {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) return
+
+    Object.assign(this.unsaved, patch)
+    const state = { ...this.state }
+    for (const [ key, value ] of Object.entries(patch)) {
+      if (value === null) delete state[key]
+      else state[key] = value
+    }
+    this.state = state
+
+    if (!this.saving) this.flushState()
+  }
+
+  async flushState() {
+    const patch = this.unsaved
+    if (!Object.keys(patch).length) return
+
+    this.unsaved = {}
+    this.saving = true
+    let status = 0
+    try {
+      // keepalive: a reader who ticks a box and closes the tab still saves it.
+      const response = await fetch(this.url("", "state"), {
+        method: "PATCH",
+        keepalive: true,
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ state: patch })
+      })
+      status = response.status
+    } catch {
+      // Offline: status stays 0.
+    }
+    this.saving = false
+
+    if (status >= 200 && status < 300) {
+      if (this.stateFailed) this.note("")
+      this.stateFailed = false
+      return this.flushState()
+    }
+
+    // Said in the bar, because the page itself shows the box ticked either way.
+    this.stateFailed = true
+    this.note(status === 401 ? "not saved — reload to enter the PIN again" : `changes not saved (${status || "offline"})`)
+    if (status === 0 || status === 429 || status >= 500) this.unsaved = { ...patch, ...this.unsaved }
   }
 
   // Nothing acknowledges an anchors message, so the pins are the receipt. The

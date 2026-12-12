@@ -13,6 +13,9 @@ class Artifact < ApplicationRecord
     end
   end
 
+  # Raised for a state write the API should refuse with 422.
+  class InvalidState < StandardError; end
+
   FORMATS = %w[html markdown].freeze
   SLUG_LENGTH = 22
   TTL_DAYS = (1..30)
@@ -147,6 +150,38 @@ class Artifact < ApplicationRecord
 
     update_columns(content: self.class.gzip(refreshed), updated_at: Time.current)
     true
+  end
+
+  # Reader state: what the page saved through window.artifacto — a ticked box, a
+  # picked option, a typed note — keyed by names the artifact chose. It lives
+  # beside the body, not in it, so a PUT that replaces the body keeps it. Shared
+  # by everyone holding the link, like comments.
+  MAX_STATE_BYTES = 64.kilobytes
+  MAX_STATE_KEY = 200
+
+  # Merges changes into the stored state, a nil value removing its key, or with
+  # replace: true swaps the whole thing. Under a row lock, so two readers ticking
+  # different boxes at the same moment both land. Returns the state as stored.
+  #
+  # update_all, not save: saving validates content, which this record may not
+  # have loaded, and a state write must not move updated_at — that is the ETag
+  # of the body, which did not change.
+  def write_state!(changes, replace: false)
+    raise InvalidState, "state must be a JSON object" unless changes.is_a?(Hash)
+    if changes.keys.any? { |key| key.empty? || key.length > MAX_STATE_KEY }
+      raise InvalidState, "state keys must be 1 to #{MAX_STATE_KEY} characters"
+    end
+
+    self.class.transaction do
+      stored = replace ? {} : self.class.lock.where(id: id).pick(:state)
+      merged = stored.merge(changes).compact
+      if merged.to_json.bytesize > MAX_STATE_BYTES
+        raise InvalidState, "state would exceed #{MAX_STATE_BYTES} bytes"
+      end
+
+      self.class.where(id: id).update_all(state: merged)
+      merged
+    end
   end
 
   def expired? = expires_at <= Time.current

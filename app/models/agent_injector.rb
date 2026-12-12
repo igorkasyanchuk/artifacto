@@ -1,9 +1,9 @@
 require "base64"
 
-# Wraps the artifact-side comment hook (app/javascript/artifact_agent.js) and
-# splices it into every stored artifact. Injecting at write time keeps serving a
-# straight byte dump; the cost is that a stored row keeps whatever script was
-# current when it was written.
+# Wraps the artifact-side hook (app/javascript/artifact_agent.js: the comment
+# channel and the window.artifacto state SDK) and splices it into every stored
+# artifact. Injecting at write time keeps serving a straight byte dump; the cost
+# is that a stored row keeps whatever script was current when it was written.
 #
 # So: changing artifact_agent.js means bumping VERSION *and* backfilling existing
 # rows with Artifact#refresh_agent_hook!, the way db/migrate/*_refresh_agent_hook
@@ -11,10 +11,17 @@ require "base64"
 # to — and a Markdown artifact is served a csp_hash that does not match its own
 # inline script, which blocks the script entirely.
 module AgentInjector
-  VERSION = 10
+  VERSION = 11
   OPEN_MARKER = "<!--artifacto:agent-->"
   CLOSE_MARKER = "<!--/artifacto:agent-->"
   BLOCK = /#{Regexp.escape(OPEN_MARKER)}.*?#{Regexp.escape(CLOSE_MARKER)}\n?/m
+
+  # Where the hook goes, best first. At the top rather than before </body>: it
+  # defines window.artifacto, and the artifact's own scripts have to find it
+  # already there. Never ahead of the doctype, which would drop the page into
+  # quirks mode. ponytail: a regex, not a parser — a "<head>" inside an earlier
+  # comment would win; parse with Nokogiri if that ever shows up.
+  OPENINGS = [ /<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype\b[^>]*>/i ].freeze
 
   class << self
     def script
@@ -36,8 +43,8 @@ module AgentInjector
     def inject(html)
       return html if html.include?(OPEN_MARKER)
 
-      index = html.rindex(%r{</body>}i)
-      index ? html.dup.insert(index, block) : html + block
+      index = OPENINGS.lazy.filter_map { |opening| html.match(opening)&.end(0) }.first || 0
+      html.dup.insert(index, block)
     end
 
     def strip(html) = html.gsub(BLOCK, "")
