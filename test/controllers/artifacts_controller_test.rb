@@ -77,7 +77,7 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     follow_redirect!
 
     handed_out = response.body[/data-wrapper-token-value="([^"]+)"/, 1]
-    assert_equal @artifact.slug, verifier.verified(CGI.unescape(handed_out))
+    assert_equal @artifact.slug, verifier.verified(CGI.unescape(handed_out), purpose: :api)
     assert_not_equal CGI.unescape(arrived_with.to_s), handed_out,
       "the overlay holds this for as long as the page stays open, so it must not inherit the arriving token's remaining life"
 
@@ -85,7 +85,13 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     # it has to outlast the 10-minute unlock window; the frame never sees it.
     assert_not_includes response.body[/<iframe[^>]*>/], handed_out
     travel ArtifactsController::UNLOCK_WINDOW + 1.minute
-    assert_equal @artifact.slug, verifier.verified(CGI.unescape(handed_out))
+    assert_equal @artifact.slug, verifier.verified(CGI.unescape(handed_out), purpose: :api)
+
+    # ...which is why it opens the API and nothing else: as ?k= it would renew
+    # itself forever, and the content zone would serve the locked page on it.
+    assert_nil verifier.verified(CGI.unescape(handed_out))
+    get "/a/#{@artifact.slug}", params: { k: CGI.unescape(handed_out) }
+    assert_select "[data-wrapper-target=frame]", false
   end
 
   test "a pinned artifact asks for the PIN before framing anything" do

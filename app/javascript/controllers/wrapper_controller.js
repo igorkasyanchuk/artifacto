@@ -49,6 +49,13 @@ export default class extends Controller {
     this.mode = false
     this.state = this.stateValue
     this.unsaved = {}
+    // The state goes only to the artifact and is taken only from it. Two-zone
+    // mode gives the frame an origin of its own to name; single-origin mode makes
+    // it opaque, and there "*" is all there is. Without this, a page the frame
+    // navigates to would be handed the state, and could rewrite it.
+    this.frameOrigin = this.hasFrameTarget && this.frameTarget.sandbox.contains("allow-same-origin")
+      ? new URL(this.frameTarget.src).origin
+      : "*"
     if (this.hasAuthorTarget) this.authorTarget.value = recall(AUTHOR_KEY) || ""
     this.onMessage = this.onMessage.bind(this)
     window.addEventListener("message", this.onMessage)
@@ -140,8 +147,8 @@ export default class extends Controller {
   }
 
   // The token is only present on a PIN-locked artifact, and only after the PIN
-  // has been entered. It expires well before the page does, so a comment posted
-  // hours later fails with 401 rather than silently escaping the lock.
+  // has been entered. It is good for this API alone and expires after
+  // ArtifactsController::API_WINDOW, after which a write fails with 401.
   url(suffix = "", resource = "comments") {
     const base = `/api/v1/artifacts/${this.slugValue}/${resource}${suffix}`
     return this.tokenValue ? `${base}?t=${encodeURIComponent(this.tokenValue)}` : base
@@ -294,7 +301,9 @@ export default class extends Controller {
       this.sendAnchors()
       this.sendState()
     } else if (data.type === "artifacto:anchor") this.compose(data)
-    else if (data.type === "artifacto:state:set") this.saveState(data.patch)
+    else if (data.type === "artifacto:state:set") {
+      if (this.frameOrigin === "*" || event.origin === this.frameOrigin) this.saveState(data.patch)
+    }
     else if (data.type === "artifacto:positions" && Array.isArray(data.positions)) {
       this.place(data.positions)
       if (data.revealed != null && data.revealed === this.revealing) this.landed()
@@ -304,9 +313,9 @@ export default class extends Controller {
   // targetOrigin "*": in single-origin mode the frame has an opaque origin and
   // cannot be named. What goes over it is the selectors and quotes the frame
   // handed us in the first place — never a comment body.
-  post(message) {
+  post(message, origin = "*") {
     if (!this.hasFrameTarget) return
-    this.frameTarget.contentWindow?.postMessage(message, "*")
+    this.frameTarget.contentWindow?.postMessage(message, origin)
   }
 
   sendAnchors() {
@@ -327,8 +336,14 @@ export default class extends Controller {
   // is this page's copy with every change since it loaded, so a frame that
   // reloads itself does not get the state as it was when the page did.
   sendState() {
-    this.post({ type: "artifacto:state", state: this.state })
+    this.post({ type: "artifacto:state", state: this.state }, this.frameOrigin)
   }
+
+  // One at a time holds a change back while a save is in flight, so a reader
+  // closing the tab then would lose it: whatever is waiting goes now, keepalive.
+  // ponytail: it may overtake the save in flight, which only matters for one key
+  // changed twice within a round trip of closing.
+  leave() { this.flushState() }
 
   // One request at a time, so two saves of the same key cannot land out of
   // order. Whatever arrives meanwhile, or failed for a reason that may pass,

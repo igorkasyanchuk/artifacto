@@ -7,6 +7,17 @@ module Api
     class StatesController < ApplicationController
       include ArtifactApi
 
+      # Refused before anything reads it: load_artifact touches params, which
+      # parses the whole JSON body, and this one is anonymous at 120 a minute.
+      # Four times the cap leaves room for a client that \u-escapes every
+      # non-ASCII character; the cap itself is checked on what would be stored.
+      MAX_BODY_BYTES = 4 * Artifact::MAX_STATE_BYTES
+      prepend_before_action only: :update do
+        if request.content_length.to_i > MAX_BODY_BYTES
+          render json: { error: "state would exceed #{Artifact::MAX_STATE_BYTES} bytes" }, status: 413
+        end
+      end
+
       before_action :require_pin
       # PATCH merges and is anyone's; PUT replaces the lot and is the owner's.
       before_action :require_edit_token, if: -> { request.put? }

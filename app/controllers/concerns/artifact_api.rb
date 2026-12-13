@@ -33,11 +33,11 @@ module ArtifactApi
 
     # A PIN gates the artifact, so it has to gate everything derived from it: a
     # stored quote is up to 200 characters lifted straight out of the locked page.
-    # Same short-lived signed token the content zone takes, minted on the wrapper
-    # page once the PIN has been entered.
+    # A signed token minted on the wrapper page once the PIN has been entered —
+    # for this API only (purpose :api), so the content zone does not take it.
     def require_pin
       return unless @artifact.pin?
-      return if pin_verifier.verified(params[:t].to_s) == @artifact.slug
+      return if pin_verifier.verified(params[:t].to_s, purpose: :api) == @artifact.slug
       # The edit token outranks the PIN: whoever published the artifact set it.
       return if @artifact.authenticate_edit_token(bearer_token)
 

@@ -37,6 +37,35 @@
   var commentMode = false;
   var anchors = [];
 
+  // The hook runs at the top of <head>, ahead of the page it serves. Parsed means
+  // DOMContentLoaded, not readyState "interactive": deferred and inline module
+  // scripts run between the two, and that is where an artifact's listeners and
+  // late content come from. What waits for it runs in this one listener, so no
+  // mutation callback can slip in between.
+  var parsed = document.readyState !== "loading";
+  var onParsed = [];
+
+  function whenParsed(fn) {
+    if (parsed) fn();
+    else onParsed.push(fn);
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    parsed = true;
+    var waiting = onParsed;
+    onParsed = [];
+    for (var i = 0; i < waiting.length; i++) {
+      try { waiting[i](); } catch (e) { console.error(e); }
+    }
+    // Anchors that came while the body was still arriving were left alone:
+    // resolved against half a page, one could settle on the wrong element for
+    // good, since only a missing anchor is ever looked for again.
+    if (anchors.length) {
+      resolveAll(false);
+      report();
+    }
+  });
+
   function onClick(event) {
     if (!commentMode) return;
     event.preventDefault();
@@ -186,7 +215,7 @@
   // anchor has an element, so a chatty artifact cannot drag the scan back into
   // the hot path.
   function scheduleRetry() {
-    if (retryTimer) return;
+    if (retryTimer || !parsed) return;
 
     var missing = false;
     for (var i = 0; i < anchors.length; i++) {
@@ -204,7 +233,7 @@
   var pending = false;
 
   function scheduleReport() {
-    if (pending || !anchors.length) return;
+    if (pending || !anchors.length || !parsed) return;
     pending = true;
     window.requestAnimationFrame(function () {
       pending = false;
@@ -263,8 +292,11 @@
       if (!commentMode) highlight(null);
     } else if (data.type === "artifacto:anchors") {
       anchors = Array.isArray(data.anchors) ? data.anchors : [];
-      resolveAll(false);
-      report();
+      // Still parsing: the DOMContentLoaded listener above resolves them.
+      if (parsed) {
+        resolveAll(false);
+        report();
+      }
     } else if (data.type === "artifacto:reveal") {
       reveal(data.key, data.fy);
     } else if (data.type === "artifacto:state") {
@@ -358,6 +390,8 @@
   var applying = false;
   var applied = new WeakSet();
   var echoed = null;  // keys whose restore fired events this turn
+  var gaveUp = false;  // ready resolved on the timeout, before the state came
+  var guessed = {};  // keys a script set from that stand-in empty state
   var resolveReady;
   var ready = new Promise(function (resolve) { resolveReady = resolve; });
 
@@ -365,6 +399,17 @@
   // hands back, and nothing the artifact holds aliases what is stored.
   function copy(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }
+
+  // Postgres cannot store a NUL in jsonb, so the server refuses any batch that
+  // carries one — and every other change sent with it.
+  function hasNul(value) {
+    if (typeof value === "string") return value.indexOf("\u0000") !== -1;
+    if (!value || typeof value !== "object") return false;
+    for (var k in value) {
+      if (hasNul(k) || hasNul(value[k])) return true;
+    }
+    return false;
   }
 
   function same(a, b) {
@@ -377,11 +422,6 @@
 
   function hasParent() {
     return window.parent !== window;
-  }
-
-  function whenParsed(fn) {
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn);
-    else fn();
   }
 
   function emit() {
@@ -404,6 +444,10 @@
     }
     value = copy(value);
     if (value === undefined) value = null;
+    if (hasNul(key) || hasNul(value)) {
+      console.error("artifacto: a key or value cannot hold a NUL character, not saved: " + JSON.stringify(key));
+      return;
+    }
     if (same(has(key) ? state[key] : null, value)) {
       // A tick or a pick fires input and then change, and a text field's change
       // is its blur: either way the wait for a pause is over.
@@ -417,6 +461,7 @@
     if (value === null) delete state[key];
     else state[key] = value;
     unsent[key] = value;
+    if (gaveUp && !synced && !source) guessed[key] = true;
 
     clearTimeout(flushTimer);
     flushTimer = setTimeout(flush, delay);
@@ -445,6 +490,12 @@
 
     state = stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
     for (var key in unsent) {
+      // Set by script after ready gave up and resolved empty: a default written
+      // over a state it never saw, so what is stored wins.
+      if (guessed[key] && has(key)) {
+        delete unsent[key];
+        continue;
+      }
       if (unsent[key] === null) delete state[key];
       else state[key] = unsent[key];
     }
@@ -487,18 +538,36 @@
     }
   }
 
+  // What the page itself says for a control, in the shape it is stored in: what
+  // a key that has just been removed puts back, as a form reset would.
+  function authored(el, mode) {
+    if (mode === "details") return el.open;
+    if (mode === "checkbox") return el.defaultChecked;
+    if (mode === "set") return el.defaultChecked ? [ el.value ] : [];
+    if (mode === "radio") return el.defaultChecked ? el.value : null;
+    if (el.nodeName !== "SELECT") return el.defaultValue;
+
+    var picked = [].filter.call(el.options, function (option) { return option.defaultSelected; })
+      .map(function (option) { return option.value; });
+    if (mode === "multiple") return picked;
+    return picked.length ? picked[picked.length - 1] : el.options.length ? el.options[0].value : "";
+  }
+
   // Puts a stored value back into a control, and fires the events a reader's
   // own change would have, so the artifact's listeners (a "3 of 10 done"
   // counter) catch up. onControl ignores those events: a stored value the page
   // cannot show — an option a later version dropped — must stay stored, not be
   // overwritten by whatever the control fell back to.
-  function applyControl(el, quiet) {
+  //
+  // reset: the key may just have been removed, and the control goes back to
+  // what the page wrote. Without it a key never stored leaves the control alone.
+  function applyControl(el, quiet, reset) {
     var key = el.getAttribute("data-artifacto");
-    if (!has(key)) return;
+    if (!has(key) && !reset) return;
 
-    var value = state[key];
-    var changed = false;
     var mode = kind(el);
+    var value = has(key) ? state[key] : authored(el, mode);
+    var changed = false;
 
     if (mode === "details") {
       // Setting open fires toggle on its own.
@@ -529,13 +598,16 @@
     // An artifact that redraws its controls on change gets fresh ones, which the
     // observer restores, which fires change again, forever. The first restore of
     // a key in a turn is the catch-up; one the observer brings after it is that
-    // echo, and is put back without events.
-    if (quiet && echoed && echoed.has(key)) return;
+    // echo, and is put back without events. The members of a set or a radio
+    // group share a key, so for them it is the key and the value: each member
+    // restored is its own catch-up, not an echo of the first.
+    var echo = mode === "set" || mode === "radio" ? key + "\u0000" + el.value : key;
+    if (quiet && echoed && echoed.has(echo)) return;
     if (!echoed) {
       echoed = new Set();
       setTimeout(function () { echoed = null; }, 0);
     }
-    echoed.add(key);
+    echoed.add(echo);
 
     // Saved and put back, not cleared: a listener can restore another control
     // while this one is still dispatching.
@@ -549,25 +621,25 @@
     }
   }
 
-  function applyEach(elements, quiet) {
+  function applyEach(elements, quiet, reset) {
     for (var i = 0; i < elements.length; i++) {
       applied.add(elements[i]);
       // One odd control must not stop the rest being restored.
-      try { applyControl(elements[i], quiet); } catch (e) { console.error(e); }
+      try { applyControl(elements[i], quiet, reset); } catch (e) { console.error(e); }
     }
   }
 
   function applyKey(key, except) {
     if (!synced) return;
     var elements = document.querySelectorAll("[data-artifacto=\"" + CSS.escape(key) + "\"]");
-    applyEach([].filter.call(elements, function (el) { return el !== except; }), false);
+    applyEach([].filter.call(elements, function (el) { return el !== except; }), false, true);
   }
 
   // Restores every bound control once, and then any the artifact adds later —
   // the mutation observer above calls this. Not while the document is still
   // parsing: a <select> arrives before its options.
   function bind(all) {
-    if (!synced || document.readyState === "loading") return;
+    if (!synced || !parsed) return;
     if (all) applied = new WeakSet();
 
     var fresh = [];
@@ -630,6 +702,7 @@
     setTimeout(function () {
       whenParsed(function () {
         if (synced) return;
+        gaveUp = true;
         emit();
         resolveReady(copy(state));
       });

@@ -22,8 +22,10 @@ module AgentInjector
   # defines window.artifacto, and the artifact's own scripts have to find it
   # already there. Never ahead of the doctype, which would drop the page into
   # quirks mode. ponytail: a regex, not a parser — a "<head>" inside an earlier
-  # comment would win; parse with Nokogiri if that ever shows up.
-  OPENINGS = [ /<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype\b[^>]*>/i ].freeze
+  # comment would win; parse with Nokogiri if that ever shows up. A quoted
+  # attribute is skipped whole: `<html x-data="{ wide: w > 600 }">` ends at its
+  # last ">", and splicing at the first would land the hook inside the value.
+  OPENINGS = %w[head html !doctype].map { |name| /<#{name}\b(?:"[^"]*"|'[^']*'|[^"'>])*>/i }.freeze
 
   class << self
     def script

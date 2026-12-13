@@ -301,6 +301,11 @@ anyone with the link can read it and change it, the same as comments. Saves merg
 `task-<id>`) when several people may tick the same page at once, rather than one
 array-valued key that two readers would overwrite.
 
+Treat every value as untrusted input. Anyone with the link can write any JSON to
+any key, so put state on the page with `textContent` or a control's `value`, never
+`innerHTML` or a template string turned into markup: a saved `<img onerror=…>`
+would otherwise run for every reader.
+
 ### From the agent: read before you rewrite
 
 When the user asks to update a page that has state, **read it first**, so the

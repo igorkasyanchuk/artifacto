@@ -71,6 +71,10 @@ class Api::V1::StatesControllerTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
     assert_match "exceed", response.parsed_body["error"]
 
+    write :patch, { "huge" => "x" * Api::V1::StatesController::MAX_BODY_BYTES }
+    assert_response 413
+    assert_match "exceed", response.parsed_body["error"]
+
     assert_equal({}, @artifact.reload.state)
   end
 
@@ -82,7 +86,7 @@ class Api::V1::StatesControllerTest < ActionDispatch::IntegrationTest
     write :patch, { "card-1" => true }
     assert_response :unauthorized
 
-    token = Rails.application.message_verifier(:artifact_pin).generate(@artifact.slug, expires_in: 10.minutes)
+    token = Rails.application.message_verifier(:artifact_pin).generate(@artifact.slug, expires_in: 10.minutes, purpose: :api)
     patch "#{@path}?t=#{token}", params: { state: { "card-1" => true } }.to_json,
                                  headers: { "Content-Type" => "application/json" }
     assert_response :success

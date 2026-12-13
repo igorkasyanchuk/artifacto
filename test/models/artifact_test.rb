@@ -113,6 +113,10 @@ class ArtifactTest < ActiveSupport::TestCase
       .start_with?("<!doctype html>#{AgentInjector::OPEN_MARKER}")
     assert Artifact.create_from_source!("<p>x</p>").served_html.start_with?(AgentInjector::OPEN_MARKER)
 
+    # A ">" inside a quoted attribute does not end the tag.
+    assert Artifact.create_from_source!(%(<!doctype html><html x-data="{ wide: innerWidth > 600 }"><p>x</p>))
+      .served_html.start_with?(%(<!doctype html><html x-data="{ wide: innerWidth > 600 }">#{AgentInjector::OPEN_MARKER}))
+
     # <header> is not <head>.
     html = "<!DOCTYPE html><body><header>h</header></body>"
     assert_equal html, Artifact.create_from_source!(html).source_html

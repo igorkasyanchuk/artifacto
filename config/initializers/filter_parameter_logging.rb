@@ -8,6 +8,7 @@ Rails.application.config.filter_parameters += [
   # Artifacto's own: the PIN in plaintext, the artifact body when it arrives as a
   # param (up to MAX_UPLOAD_BYTES per log line, PIN-locked ones included), and the
   # signed unlock tokens, which are one-letter params — anchored, since a bare :t
-  # would partially match nearly every key.
-  :pin, :source, :html, /\A[tk]\z/
+  # would partially match nearly every key. And reader state: typed notes, up to
+  # 64 KB a line, a PIN-locked artifact's included — anchored for the same reason.
+  :pin, :source, :html, /\A[tk]\z/, /\Astate\z/
 ]

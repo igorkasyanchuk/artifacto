@@ -12,7 +12,7 @@
      data-wrapper-token-value="<%= @api_token %>"
      <% unless @needs_pin %>data-wrapper-state-value="<%= @artifact.state.to_json %>"<% end %>
      data-action="click@document->wrapper#dismissMenu blur@window->wrapper#dismissMenu
-                  keydown@document->wrapper#key">
+                  keydown@document->wrapper#key pagehide@window->wrapper#leave">
   <header class="bar">
     <a class="home-link" href="<%= root_path %>" title="artifacto">
       <%= image_tag "/icon.svg", class: "mark", alt: "artifacto" %>

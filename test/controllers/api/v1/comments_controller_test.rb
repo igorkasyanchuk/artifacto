@@ -117,7 +117,7 @@ class Api::V1::CommentsControllerTest < ActionDispatch::IntegrationTest
     get "/api/v1/artifacts/#{@artifact.slug}/comments"
     assert_response :unauthorized
 
-    token = Rails.application.message_verifier(:artifact_pin).generate(@artifact.slug, expires_in: 10.minutes)
+    token = Rails.application.message_verifier(:artifact_pin).generate(@artifact.slug, expires_in: 10.minutes, purpose: :api)
     post "/api/v1/artifacts/#{@artifact.slug}/comments",
          params: { selector: "body > p", quote: "anchor me", body: "allowed", t: token }
     assert_response :created
