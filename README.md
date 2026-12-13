@@ -3,6 +3,16 @@
 Drop a self-contained HTML (or Markdown) file, get a public link. No account, no
 login. The link expires after 14 days.
 
+![An artifact page with the wrapper bar and three comment pins](docs/screenshot.png)
+
+## How the loop works
+
+1. An agent publishes a page with one `curl` and gets a link.
+2. Readers click anywhere on the page to leave a comment.
+3. The agent reads the comments and updates the same URL.
+
+Works with Claude Code, Codex, Cursor, or anything that can run `curl`.
+
 **Live instance:** <https://artifacto.igorkasyanchuk.com/> — running in
 single-origin mode, so artifacts share an origin with the app and lean on the
 sandbox instead of a second domain. Read **Single-origin mode** below before
@@ -450,3 +460,9 @@ Postgres dumps would go: <https://secure.backblaze.com/b2_buckets.htm>.
 - Threaded replies. Comments sharing an anchor render as one thread; there is no
   parent/child relationship behind that.
 - Version history and rollback.
+
+## More from the author
+
+- [prunto](https://github.com/igorkasyanchuk/prunto): self-hosted image host so AI agents can put screenshots in PRs.
+- [specdrop](https://github.com/igorkasyanchuk/specdrop): task specs for AI agents: write a Notion-like spec, share a link, get results back.
+- All projects: [igorkasyanchuk.com](https://www.igorkasyanchuk.com/)
