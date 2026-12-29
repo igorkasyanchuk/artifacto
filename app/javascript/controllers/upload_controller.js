@@ -35,7 +35,7 @@ export default class extends Controller {
 
     try {
       // Only matters when signed in: it is what lets the API trust the session and
-      // publish under the account. There is no tag, and no need, without CSRF.
+      // publish under the account. Without the tag the upload is anonymous.
       const csrf = document.querySelector("meta[name=csrf-token]")?.content
       const headers = csrf ? { "X-CSRF-Token": csrf } : {}
       const response = await fetch("/api/v1/artifacts", { method: "POST", body, headers })

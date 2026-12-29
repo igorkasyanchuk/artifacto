@@ -14,6 +14,8 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     base = root_url.chomp("/")
     assert_includes response.body, "${ARTIFACTO_URL:-#{base}}/api/v1/artifacts"
     assert_includes response.body, "#{base}/a/#{PagesController::SKILL_SAMPLE_SLUG}"
+    # Without a default the documented upload dies under `set -u` for anyone with no token.
+    assert_includes response.body, "Bearer ${ARTIFACTO_TOKEN:-}"
   end
 
   test "the landing page carries an install command built from the requesting host" do

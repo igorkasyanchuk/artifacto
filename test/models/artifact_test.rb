@@ -65,6 +65,7 @@ class ArtifactTest < ActiveSupport::TestCase
 
     assert_match %r{one<br ?/?>}, html
     assert_match %r{<td align="right">2</td>}, html
+    assert_no_match(/th, td \{[^}]*text-align/, html, "it would outrank the align attribute")
     assert_match(/<input type="checkbox" checked="" disabled="">/, html)
     assert_not_includes html, "onclick"
     assert_not_includes html, "raw"

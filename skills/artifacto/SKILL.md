@@ -61,7 +61,7 @@ both fail silently in one: every asset is inline, and nothing links out.
 
 ```bash
 curl -sS -w '\n%{http_code}\n' "${ARTIFACTO_URL:-https://artifacto.igorkasyanchuk.com}/api/v1/artifacts" \
-  -H "Authorization: Bearer $ARTIFACTO_TOKEN" \
+  -H "Authorization: Bearer ${ARTIFACTO_TOKEN:-}" \
   -F "file=@report.html" \
   -F "title=Q3 report" \
   -F "expires_in_days=14"

@@ -32,7 +32,8 @@
   <p>
     A link lives <%= @ttl_days %> days unless you say otherwise: <code>expires_in_days</code> takes 1 to
     <%= @max_ttl_days %>. An account can have a different maximum, set by an admin. Every update starts the clock
-    again, and this moves it without touching the page:
+    again from the default, not from what the link had: send <code>expires_in_days</code> with each <code>PUT</code> to
+    keep a longer one. This moves the date without touching the page:
   </p>
   <pre class="shell"><code>curl -sS -X PATCH -H "Authorization: Bearer $EDIT_TOKEN" -F "expires_in_days=<%= @max_ttl_days %>" <%= root_url %>api/v1/artifacts/SLUG/extend</code></pre>
 

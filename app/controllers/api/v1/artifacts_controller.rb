@@ -72,13 +72,18 @@ module Api
         # anonymously instead would quietly cost the caller their expiry limit.
         #
         # The landing page's form has no token, only the session. This API skips
-        # forgery protection, so the session counts only with a valid CSRF token.
+        # forgery protection, so the session counts only with a valid CSRF token, and
+        # one gone stale (signed in again in another tab) is refused for the same
+        # reason. Asked only of a request that sends the header: verified_request?
+        # raises on "Origin: null", which an anonymous upload from a local file has.
         def load_uploader
           if bearer_token
             @uploader = ApiToken.authenticate(bearer_token)&.user
             render json: { error: "invalid API token" }, status: :unauthorized if @uploader.nil?
-          elsif verified_request?
-            @uploader = current_user
+          elsif request.x_csrf_token && current_user
+            return @uploader = current_user if verified_request?
+
+            render json: { error: "your session changed since this page was opened, reload it and try again" }, status: :unauthorized
           end
         end
 

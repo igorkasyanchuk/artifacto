@@ -43,7 +43,9 @@ class Admin::ArtifactsControllerTest < ActionDispatch::IntegrationTest
     post block_admin_artifact_path(blocked.slug)
     assert blocked.reload.blocked?
 
-    delete admin_artifact_path(deleted.slug)
+    table = admin_artifacts_url(view: "table")
+    delete admin_artifact_path(deleted.slug), headers: { "Referer" => table }
     assert_not Artifact.exists?(deleted.id)
+    assert_redirected_to table
   end
 end

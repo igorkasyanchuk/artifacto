@@ -17,7 +17,9 @@ module MarkdownDocument
     code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
     pre code { font-size: .85em; }
     table { border-collapse: collapse; width: 100%; overflow-x: auto; display: block; }
-    th, td { border: 1px solid rgba(127,127,127,.35); padding: .4rem .6rem; text-align: left; }
+    th, td { border: 1px solid rgba(127,127,127,.35); padding: .4rem .6rem; }
+    /* Not on every cell: any text-align here outranks the align attribute of a |--:| column. */
+    :is(th, td):not([align]) { text-align: left; }
     blockquote { margin-left: 0; padding-left: 1rem; border-left: 3px solid rgba(127,127,127,.4); }
     img { max-width: 100%; height: auto; }
   CSS

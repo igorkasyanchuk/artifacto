@@ -15,14 +15,14 @@ module Admin
       BlockedHash.record_artifact!(artifact, reason: "admin-block")
       artifact.abuse_reports.pending.update_all(handled_at: Time.current)
       PurgeCdnCacheJob.perform_later(artifact.slug)
-      redirect_to admin_artifacts_path, notice: "Blocked #{artifact.slug}."
+      redirect_back_or_to admin_artifacts_path, notice: "Blocked #{artifact.slug}."
     end
 
     def destroy
       artifact = Artifact.find_by!(slug: params[:slug])
       artifact.destroy!
       PurgeCdnCacheJob.perform_later(artifact.slug)
-      redirect_to admin_artifacts_path, notice: "Deleted #{artifact.slug}."
+      redirect_back_or_to admin_artifacts_path, notice: "Deleted #{artifact.slug}."
     end
   end
 end

@@ -133,11 +133,13 @@ module Api
       end
 
       test "an unknown or revoked API token is refused, an empty one is anonymous" do
-        assert_no_difference "Artifact.count" do
-          post "/api/v1/artifacts", params: { source: HTML }, headers: { "Authorization" => "Bearer art_nope" }
+        [ "Bearer art_nope", "bearer art_nope" ].each do |authorization|
+          assert_no_difference "Artifact.count" do
+            post "/api/v1/artifacts", params: { source: HTML }, headers: { "Authorization" => authorization }
+          end
+          assert_response :unauthorized
+          assert_equal "invalid API token", response.parsed_body["error"]
         end
-        assert_response :unauthorized
-        assert_equal "invalid API token", response.parsed_body["error"]
 
         # What curl sends when the skill's $ARTIFACTO_TOKEN is unset.
         post "/api/v1/artifacts", params: { source: HTML }, headers: { "Authorization" => "Bearer " }
@@ -166,6 +168,24 @@ module Api
         post "/api/v1/artifacts", params: { source: HTML }, headers: { "X-CSRF-Token" => csrf }
         assert_response :created
         assert_equal users(:member), Artifact.last.user
+
+        # A page left open across a new sign-in: refused, not quietly anonymous.
+        reset!
+        sign_in users(:member)
+        assert_no_difference "Artifact.count" do
+          post "/api/v1/artifacts", params: { source: HTML }, headers: { "X-CSRF-Token" => csrf }
+        end
+        assert_response :unauthorized
+        assert_match "reload", response.parsed_body["error"]
+      ensure
+        ActionController::Base.allow_forgery_protection = false
+      end
+
+      test "a form on a local file, whose origin is null, still publishes" do
+        ActionController::Base.allow_forgery_protection = true
+
+        post "/api/v1/artifacts", params: { source: HTML }, headers: { "Origin" => "null" }
+        assert_response :created
       ensure
         ActionController::Base.allow_forgery_protection = false
       end
