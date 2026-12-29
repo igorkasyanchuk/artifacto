@@ -34,7 +34,11 @@ export default class extends Controller {
     if (this.pinTarget.value) body.append("pin", this.pinTarget.value)
 
     try {
-      const response = await fetch("/api/v1/artifacts", { method: "POST", body })
+      // Only matters when signed in: it is what lets the API trust the session and
+      // publish under the account. Without the tag the upload is anonymous.
+      const csrf = document.querySelector("meta[name=csrf-token]")?.content
+      const headers = csrf ? { "X-CSRF-Token": csrf } : {}
+      const response = await fetch("/api/v1/artifacts", { method: "POST", body, headers })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || `Upload failed (${response.status})`)
 

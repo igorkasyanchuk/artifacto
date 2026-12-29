@@ -45,9 +45,12 @@
   <p>What we keep, and for how long:</p>
   <ul>
     <li><strong>Artifacts</strong> — the file, its title and settings. Deleted when the artifact
-      expires — 1–30 days after it was published or last updated — in the nightly clean-up that follows. Anyone with the link can read it,
+      expires — 1–<%= Artifact.max_ttl_days %> days after it was published or last updated, unless the publisher's account
+      has a different limit — in the nightly clean-up that follows. Anyone with the link can read it,
       so do not publish secrets.</li>
-    <li><strong>Edit tokens and PINs</strong> — stored only as hashes.</li>
+    <li><strong>Edit tokens, API tokens and PINs</strong> — stored only as hashes.</li>
+    <li><strong>Accounts</strong> — for the few people who have one: the email, a password hash, and which
+      artifacts were published while signed in or with an API token.</li>
     <li><strong>Uploader IP address</strong> — stored encrypted and erased 30 days after upload,
       so a lawful request about a specific artifact can be answered. A keyed hash of it is kept
       with the artifact to enforce bans.</li>
@@ -60,7 +63,7 @@
   <p>
     There are no ads and no tracking.
     <% if analytics? %>
-      Visits to this page and the landing page are counted by a self-hosted, cookieless
+      Visits to this page, the help page and the landing page are counted by a self-hosted, cookieless
       Umami instance — page, referrer, browser, operating system, device, screen size, language
       and country, never who you are — unless your
       browser sends Do Not Track. Artifacts and the admin area are never counted.
@@ -68,7 +71,7 @@
       There are no analytics.
     <% end %>
     Cookies are used only to protect forms and
-    to keep admins signed in. Your browser keeps the name you comment under, and
+    to keep account holders signed in. Your browser keeps the name you comment under, and
     an artifact's edit token if you enter one to delete comments, in its own local storage —
     never sent anywhere except with the request that needs it. Errors are reported to an
     error tracker without cookies, headers or request bodies. The service may sit behind a

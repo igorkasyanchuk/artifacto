@@ -1,0 +1,60 @@
+<% content_for :title, "Account — Artifacto" %>
+<div class="wrap">
+  <h1>Account</h1>
+  <% if current_user.admin? %>
+    <%= render "admin/nav" %>
+  <% else %>
+    <div class="note admin-nav">
+      <%= link_to "Publish", root_path(anchor: "upload") %>
+      <%= link_to "Help", help_path %>
+      <span class="spacer"></span>
+      <span class="admin-nav-me">
+        <%= current_user.email %>
+        <%= button_to "Sign out", destroy_user_session_path, method: :delete, form: { class: "inline" } %>
+      </span>
+    </div>
+  <% end %>
+
+  <p>Artifacts you publish can live up to <strong><%= pluralize Artifact.max_ttl_days(current_user), "day" %></strong>.</p>
+
+  <h2 id="tokens">API tokens</h2>
+  <p class="note">
+    A token publishes under your account, with your expiration limit.
+    <%= link_to "How to use one", help_path(anchor: "tokens") %>.
+  </p>
+
+  <% if flash[:api_token] %>
+    <%# Kept out of Turbo's page cache, or Back would bring the token up again. %>
+    <div class="result new-token" data-turbo-temporary data-controller="clipboard">
+      <p>Copy it now. It is not shown again.</p>
+      <pre><code data-clipboard-target="source"><%= flash[:api_token] %></code></pre>
+      <button type="button" data-clipboard-target="button" data-action="clipboard#copy">copy</button>
+    </div>
+  <% end %>
+
+  <% if @tokens.any? %>
+    <table>
+      <tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr>
+      <% @tokens.each do |token| %>
+        <tr>
+          <td><%= token.name %></td>
+          <td><%= token.created_at.to_date %></td>
+          <td><%= token.last_used_at ? "#{time_ago_in_words token.last_used_at} ago" : "never" %></td>
+          <td><%= button_to "Revoke", account_token_path(token), method: :delete,
+                    form: { data: { turbo_confirm: "Revoke #{token.name}? Whatever uses it stops publishing." } } %></td>
+        </tr>
+      <% end %>
+    </table>
+  <% end %>
+
+  <%# No Turbo: when a deploy has changed the stylesheet since this page was opened,
+      Turbo loads the page after the redirect twice, and the token in the flash is
+      spent on the load nobody sees. %>
+  <%= form_with url: account_tokens_path, class: "token-form stack", data: { turbo: false } do |form| %>
+    <div>
+      <%= form.label :name, "new token name" %>
+      <%= form.text_field :name, required: true, maxlength: ApiToken::MAX_NAME, placeholder: "laptop, CI, claude code…" %>
+    </div>
+    <button class="primary">Create token</button>
+  <% end %>
+</div>

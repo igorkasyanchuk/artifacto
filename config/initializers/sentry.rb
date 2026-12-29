@@ -14,6 +14,10 @@ Sentry.init do |config|
   # config/initializers/artifacto.rb), so nothing request-scoped goes out beyond
   # what an exception needs: no cookies, no headers, no request bodies.
   config.send_default_pii = false
+  # That alone still sends every header it does not find suspicious, and a Referer
+  # can hold ?k=, which opens a PIN-locked artifact. After the line above, which
+  # resets data_collection.
+  config.data_collection.http_headers.request.mode = :off
 
   # Bugsink stores errors, not traces. Leaving the sample rates unset keeps the
   # SDK from sending transactions it would only drop on the other end.

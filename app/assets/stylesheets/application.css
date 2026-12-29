@@ -128,7 +128,9 @@ td button { padding: .15rem .5rem; font-size: .72rem; }
 /* terms page */
 .legal { max-width: 44rem; }
 .legal p, .legal li { font-size: .85rem; line-height: 1.7; }
-.legal ul { padding-left: 1.2rem; }
+.legal ul, .legal ol { padding-left: 1.2rem; }
+.legal table { margin: 1rem 0; }
+.legal pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* landing */
 body.home { background:
@@ -249,6 +251,29 @@ section > .eyebrow:first-child::before { content: "// "; color: var(--muted); }
 .admin-nav a { color: var(--muted); text-decoration: none; }
 .admin-nav a:hover { color: var(--accent); }
 .admin-nav .spacer { flex: 1; }
+.view-switch a { text-decoration: none; }
+.cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+.card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px;
+        background: var(--panel); overflow: hidden; }
+.card:hover { border-color: var(--accent); }
+/* The frame is laid out four times as wide as the card and scaled back down, so the
+   page inside renders its desktop layout and not a 17rem one. */
+.thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden;
+         border-bottom: 1px solid var(--line); background: var(--panel-2); }
+.thumb iframe { position: absolute; top: 0; left: 0; width: 400%; height: 400%; border: 0; background: #fff;
+                transform: scale(.25); transform-origin: 0 0; }
+.thumb a { position: absolute; inset: 0; }
+.card-body { display: flex; flex: 1; flex-direction: column; gap: .2rem; padding: .75rem; }
+.card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: .85rem; }
+.card-body .note { overflow-wrap: anywhere; }
+.card-actions { display: flex; align-items: center; gap: .4rem; margin-top: auto; padding-top: .5rem; }
+.card-actions button { padding: .15rem .5rem; font-size: .72rem; }
+.ttl-form { display: flex; gap: .35rem; }
+.ttl-form input[type=number] { width: 6rem; padding: .15rem .4rem; font-size: .75rem; }
+.token-form { display: flex; align-items: flex-end; gap: .75rem; max-width: 32rem; }
+.token-form > div { flex: 1; }
+.new-token { margin-bottom: 1.5rem; }
+.new-token button { margin-top: .75rem; }
 form.inline { display: inline; }
 form.inline button { padding: .2rem .5rem; font-size: .72rem; }
 .tile { display: flex; flex-direction: column-reverse; gap: .15rem; }
@@ -260,10 +285,9 @@ form.inline button { padding: .2rem .5rem; font-size: .72rem; }
 .spark .bar > span { width: 100%; min-height: 2px; background: var(--accent); border-radius: 1px; }
 body.auth { max-width: 24rem; margin: 0 auto; padding: 18vh 1rem 3rem; }
 body.auth h2 { font-size: 1.3rem; margin-top: 0; }
+body.auth .flash { margin-bottom: 2rem; }
 body.auth .field { margin-bottom: .9rem; }
 body.auth .actions { margin: 1rem 0; }
-body.auth .actions input[type=submit] { background: var(--accent); border-color: var(--accent);
-                                        color: var(--accent-fg); font-weight: 700; }
 .admin-nav-me { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
 
 @media (max-width: 56rem) {
@@ -277,6 +301,7 @@ body.auth .actions input[type=submit] { background: var(--accent); border-color:
   .features { grid-template-columns: minmax(0, 1fr); }
   .stats { gap: 1.5rem; }
   .code pre { padding-right: 1rem; }
+  .wrap table { display: block; overflow-x: auto; }
   .code-actions { position: static; margin-top: .5rem; }
   .demo .term-body { font-size: .7rem; }
 }

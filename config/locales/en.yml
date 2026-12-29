@@ -33,3 +33,5 @@ en:
     attributes:
       artifact:
         pin: "PIN"
+      user:
+        max_ttl_days: "Max expiration"

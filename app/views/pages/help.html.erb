@@ -1,0 +1,82 @@
+<% content_for :title, "Help · Artifacto" %>
+
+<main class="wrap legal">
+  <p class="eyebrow"><%= link_to "← artifacto", root_path %></p>
+  <h1>Help</h1>
+  <p class="lede">Publish a self-contained HTML or Markdown file, share the link, read the comments. No account needed.</p>
+
+  <h2 id="publish">publish</h2>
+  <ul>
+    <li><strong>In the browser:</strong> drop the file on <%= link_to "the upload box", root_path(anchor: "upload") %>.</li>
+    <li><strong>From an agent:</strong> install <%= link_to "the skill", root_path(anchor: "agents") %> and ask it to
+      "publish this as an artifact".</li>
+    <li><strong>With curl:</strong></li>
+  </ul>
+  <pre class="shell"><code>curl -sS <%= root_url %>api/v1/artifacts -F "file=@page.html" -F "title=My report"</code></pre>
+  <p>
+    The limit is <%= @max_mb %> MB, and everything has to be inside the file: styles, scripts, and images as
+    <code>data:</code> URIs. Anything loaded from another site is blocked. For Markdown add
+    <code>-F "format=markdown"</code>.
+  </p>
+
+  <h2 id="update">update or delete</h2>
+  <p>
+    Publishing returns an <strong>edit token</strong>, once. It belongs to that one artifact and is the only way to
+    change it, so keep it. An update keeps the link, the comments and the saved state.
+  </p>
+  <pre class="shell"><code>curl -sS -X PUT -H "Authorization: Bearer $EDIT_TOKEN" -F "file=@page.html" <%= root_url %>api/v1/artifacts/SLUG</code></pre>
+  <pre class="shell"><code>curl -sS -X DELETE -H "Authorization: Bearer $EDIT_TOKEN" <%= root_url %>api/v1/artifacts/SLUG</code></pre>
+  <p>Readers can keep seeing the previous version for a few minutes, until their browser's copy goes stale.</p>
+
+  <h2 id="expiration">expiration</h2>
+  <p>
+    A link lives <%= @ttl_days %> days unless you say otherwise: <code>expires_in_days</code> takes 1 to
+    <%= @max_ttl_days %>. An account can have a different maximum, set by an admin. Every update starts the clock
+    again from the default, not from what the link had: send <code>expires_in_days</code> with each <code>PUT</code> to
+    keep a longer one. This moves the date without touching the page:
+  </p>
+  <pre class="shell"><code>curl -sS -X PATCH -H "Authorization: Bearer $EDIT_TOKEN" -F "expires_in_days=<%= @max_ttl_days %>" <%= root_url %>api/v1/artifacts/SLUG/extend</code></pre>
+
+  <h2 id="tokens">API tokens</h2>
+  <p>
+    Optional, and for people with an account. An API token publishes under your account, so your own expiration
+    limit applies. It is not an edit token: changing an artifact still takes that artifact's own.
+  </p>
+  <ol>
+    <li><%= link_to "Sign in", new_user_session_path %>. Accounts are created by an admin; there is no sign-up.</li>
+    <li>Open <%= link_to "your account", account_path %>, name a token and create it. It is shown once.</li>
+    <li>Send it when you publish:</li>
+  </ol>
+  <pre class="shell"><code>curl -sS -H "Authorization: Bearer $ARTIFACTO_TOKEN" -F "file=@page.html" <%= root_url %>api/v1/artifacts</code></pre>
+  <p>
+    The skill reads the same <code>ARTIFACTO_TOKEN</code> variable. Uploading from the browser while signed in counts as
+    yours too, no token needed. Revoke a token on the account page; what it published stays up.
+  </p>
+
+  <h2 id="readers">comments, state and PINs</h2>
+  <ul>
+    <li><strong>Comments:</strong> press <kbd>c</kbd> on an artifact, click a spot, type. Anyone with the link can.</li>
+    <li><strong>Saved state:</strong> ticked boxes and typed notes can be remembered for every reader.
+      <%= link_to "SKILL.md", skill_path %> shows how to mark them up.</li>
+    <li><strong>PIN:</strong> add <code>-F "pin=…"</code>, at least <%= Artifact::PIN_MIN_LENGTH %> characters, and readers
+      have to enter it first.</li>
+  </ul>
+
+  <h2 id="troubleshooting">when something is wrong</h2>
+  <table>
+    <tr><th>You see</th><th>It means</th></tr>
+    <tr><td>401</td><td>wrong edit token, or an API token that does not exist or was revoked</td></tr>
+    <tr><td>410</td><td>the artifact expired; publish it again</td></tr>
+    <tr><td>413</td><td>the file is over <%= @max_mb %> MB</td></tr>
+    <tr><td>422</td><td>empty file, not UTF-8, or an expiration outside your limit; the message says which</td></tr>
+    <tr><td>429</td><td>too many uploads from your address; wait an hour</td></tr>
+    <tr><td>451</td><td>taken down after a report</td></tr>
+    <tr><td>a chart or font is missing</td><td>it loads from another site; put it inside the file</td></tr>
+  </table>
+
+  <h2 id="admin">admin area</h2>
+  <p>
+    It is at <%= link_to admin_root_path, admin_root_path %>, for accounts with the admin role: sign in and you land
+    there. Its own Help page covers users, limits and moderation.
+  </p>
+</main>

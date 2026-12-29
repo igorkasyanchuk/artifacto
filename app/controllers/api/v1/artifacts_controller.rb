@@ -12,6 +12,9 @@ module Api
       rate_limit to: 60, within: 1.hour, only: %i[update renew destroy],
                  with: -> { too_many_requests }
 
+      # After the rate limits, so guessing tokens spends them too.
+      before_action :load_uploader, only: :create
+
       rescue_from Artifact::InvalidSource do |error|
         render json: { error: error.message }, status: error.status
       end
@@ -26,6 +29,7 @@ module Api
           title: params[:title].presence,
           allow_network: boolean(params[:allow_network]),
           pin: params[:pin].presence,
+          user: @uploader,
           creator_ip_hash: client_ip_hash,
           creator_ip: request.remote_ip
         )
@@ -63,6 +67,29 @@ module Api
       end
 
       private
+        # Publishing needs no account, so no credentials is fine and stays anonymous.
+        # A token that does not match is refused rather than ignored: publishing
+        # anonymously instead would quietly cost the caller their expiry limit. Hence
+        # the second look too, for an account token sent without "Bearer" in front.
+        #
+        # The landing page's form has no token, only the session. This API skips
+        # forgery protection, so the session counts only with a valid CSRF token, and
+        # one gone stale (signed in again in another tab) is refused for the same
+        # reason. Asked only of a request that sends the header: verified_request?
+        # raises on "Origin: null", which an anonymous upload from a local file has.
+        def load_uploader
+          token = bearer_token || request.headers["Authorization"].to_s[/\b#{ApiToken::PREFIX}\w*/o]
+
+          if token
+            @uploader = ApiToken.authenticate(token)&.user
+            render json: { error: "invalid API token" }, status: :unauthorized if @uploader.nil?
+          elsif request.x_csrf_token && current_user
+            return @uploader = current_user if verified_request?
+
+            render json: { error: "your session changed since this page was opened, reload it and try again" }, status: :unauthorized
+          end
+        end
+
         def oversized_request? = request.content_length.to_i > Artifact.max_bytes + 64.kilobytes
 
         def uploaded_source

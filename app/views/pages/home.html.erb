@@ -22,6 +22,7 @@
       <a href="#api"><i aria-hidden="true">03</i>api</a>
       <a href="#sandbox"><i aria-hidden="true">04</i>sandbox</a>
       <a href="#self-host"><i aria-hidden="true">05</i>self-host</a>
+      <%= link_to "help", help_path %>
     </nav>
     <a class="btn gh" href="https://github.com/igorkasyanchuk/artifacto">★ star on github</a>
   </div>
@@ -99,7 +100,7 @@
           </div>
           <div>
             <label for="ttl">expires-in-days</label>
-            <input type="number" id="ttl" min="1" max="30" value="<%= @ttl_days %>" data-upload-target="ttl">
+            <input type="number" id="ttl" min="1" max="<%= @max_ttl_days %>" value="<%= @ttl_days %>" data-upload-target="ttl">
           </div>
           <div>
             <label for="pin">pin</label>
@@ -197,7 +198,8 @@
       Update the same link with
       <code>curl -X PUT -H "Authorization: Bearer $TOKEN" -F "file=@page.html" <%= root_url %>api/v1/artifacts/SLUG</code>,
       delete it with <code>DELETE</code>, or push the expiry out with
-      <code>PATCH .../extend</code>.
+      <code>PATCH .../extend</code>. <%= link_to "The help page", help_path %> covers API tokens,
+      expiration limits and the rest.
     </p>
   </section>
 
@@ -229,9 +231,17 @@
   <span><span class="ok">❯</span> artifacto</span>
   <span>MIT</span>
   <a href="https://github.com/igorkasyanchuk/artifacto">github</a>
+  <%= link_to "help", help_path %>
   <%= link_to "SKILL.md", skill_path %>
   <%= link_to "terms & privacy", terms_path %>
   <%= link_to "report abuse", terms_path(anchor: "takedown") %>
+  <% if current_user&.admin? %>
+    <%= link_to "admin", admin_root_path %>
+  <% elsif current_user %>
+    <%= link_to "account", account_path %>
+  <% else %>
+    <%= link_to "sign in", new_user_session_path %>
+  <% end %>
   <span class="spacer"></span>
   <span>links expire. that's the point.</span>
 </footer>

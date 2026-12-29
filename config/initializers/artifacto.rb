@@ -19,7 +19,7 @@ Rails.application.configure do
   # to be exact — and both of which are only needed across a zone boundary.
   config.x.app_origin = ENV["APP_ORIGIN"].presence
 
-  # Optional page-view analytics (Umami) on the landing and terms pages, see
+  # Optional page-view analytics (Umami) on the landing, help and terms pages, see
   # PagesController. Both or nothing: a self-hosted copy leaves them unset and
   # never loads the script.
   config.x.umami_script_url = ENV["UMAMI_SCRIPT_URL"].to_s.strip.presence

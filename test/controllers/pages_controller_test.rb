@@ -14,6 +14,8 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     base = root_url.chomp("/")
     assert_includes response.body, "${ARTIFACTO_URL:-#{base}}/api/v1/artifacts"
     assert_includes response.body, "#{base}/a/#{PagesController::SKILL_SAMPLE_SLUG}"
+    # Without a default the documented upload dies under `set -u` for anyone with no token.
+    assert_includes response.body, "Bearer ${ARTIFACTO_TOKEN:-}"
   end
 
   test "the landing page carries an install command built from the requesting host" do
@@ -26,6 +28,25 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     # to the wrong server without anyone noticing.
     assert_select "[data-clipboard-target=source]",
       text: /curl -sf http:\/\/some-random-name\.example\.net\/skill/
+  end
+
+  test "the help page answers without an account" do
+    get "/help"
+
+    assert_response :success
+    assert_select "#tokens"
+  end
+
+  test "the landing page offers the signed-in account's own expiration limit" do
+    get "/"
+    assert_select "#ttl[max='30']"
+    assert_select "footer a[href=?]", new_user_session_path
+
+    users(:member).update!(max_ttl_days: 7)
+    sign_in users(:member)
+    get "/"
+    assert_select "#ttl[max='7'][value='7']"
+    assert_select "footer a[href=?]", account_path
   end
 
   test "the terms page names the abuse contact when one is configured" do

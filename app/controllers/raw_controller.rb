@@ -38,7 +38,9 @@ class RawController < ActionController::Base
       return head :not_found
     end
 
-    Artifact.update_counters(artifact.id, view_count: 1)
+    # The admin cards ask for ?preview=1: a page of thumbnails is not fifty readers.
+    # Anybody can ask for it, which buys them nothing but a view that is not counted.
+    Artifact.update_counters(artifact.id, view_count: 1) unless params[:preview]
     render body: body
   end
 

@@ -1,0 +1,56 @@
+<% content_for :title, "Help — Admin" %>
+<div class="wrap legal">
+  <h1>Admin help</h1>
+  <%= render "admin/nav" %>
+
+  <h2 id="access">getting in</h2>
+  <p>
+    <%= link_to admin_root_url, admin_root_path %>, or <strong>sign in</strong> in the footer of the landing page. It takes
+    an account with the admin role. The first one is made from <code>ADMIN_EMAIL</code> and <code>ADMIN_PASSWORD</code>
+    when the database is created.
+  </p>
+  <p>Locked out? Set both variables on the server and run this there. It resets that account's password and makes it an admin:</p>
+  <pre class="shell"><code>bin/rails db:seed</code></pre>
+
+  <h2 id="users">users</h2>
+  <p>
+    <%= link_to "Users", admin_users_path %> → <strong>Add a user</strong>, then pass the password on. Accounts are optional:
+    they give a person API tokens and an expiration limit of their own. <strong>Make admin</strong> gives them this area
+    too. You cannot change your own role, so the last admin cannot lock the door.
+  </p>
+
+  <h2 id="expiration">max expiration, per user</h2>
+  <p>
+    <%= link_to "Users", admin_users_path %> → type the days in <strong>Max expiration</strong> → <strong>Save</strong>. It takes
+    1 to <%= number_with_delimiter User::MAX_TTL_DAYS %>; empty means the usual <%= Artifact.max_ttl_days %>, which is also
+    what anonymous uploads get. Your own row works too.
+  </p>
+  <p>
+    It is a ceiling, not a default: an upload that names no expiration still gets <%= Artifact.default_ttl_days %> days, or
+    the ceiling if that is lower. Artifacts already published keep their date until they are next updated or extended.
+  </p>
+
+  <h2 id="tokens">API tokens</h2>
+  <p>
+    Everyone makes their own, on <%= link_to "the account page", account_path %>. A token is shown once and stored as a hash,
+    so nobody can look it up later: revoke it and create another. For somebody else, create a user and let them sign in.
+    <%= link_to "How to use one", help_path(anchor: "tokens") %>.
+  </p>
+
+  <h2 id="moderation">moderation</h2>
+  <ul>
+    <li><%= link_to "Artifacts", admin_artifacts_path %> lists reported ones first, then the latest 50, as cards or a table.
+      Previews run no scripts, so a page that draws itself with JavaScript looks blank: open it to see it. Previews are not
+      counted as views.</li>
+    <li><strong>Block</strong> takes an artifact down, closes its reports, and refuses the same bytes and the same embedded
+      images from then on. Use it for abuse.</li>
+    <li><strong>Delete</strong> removes it, and its comments, for good. The same file can be uploaded again.</li>
+    <li><%= link_to "Comments", admin_comments_path %> lists the latest 200.</li>
+  </ul>
+
+  <h2 id="settings">settings</h2>
+  <p>
+    Everything else is an environment variable: <code>DEFAULT_TTL_DAYS</code>, <code>MAX_UPLOAD_BYTES</code>,
+    <code>ABUSE_EMAIL</code>. The README has the full list. A change takes a restart.
+  </p>
+</div>

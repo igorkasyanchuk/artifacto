@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_100001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -23,6 +23,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_100001) do
     t.string "reporter_ip_hash"
     t.datetime "updated_at", null: false
     t.index ["artifact_id"], name: "index_abuse_reports_on_artifact_id"
+  end
+
+  create_table "api_tokens", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "name", null: false
+    t.string "token_digest", null: false
+    t.datetime "last_used_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["token_digest"], name: "index_api_tokens_on_token_digest", unique: true
+    t.index ["user_id"], name: "index_api_tokens_on_user_id"
   end
 
   create_table "artifacts", force: :cascade do |t|
@@ -80,10 +91,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_100001) do
     t.datetime "remember_created_at"
     t.string "role", default: "user", null: false
     t.datetime "updated_at", null: false
+    t.integer "max_ttl_days"
     t.index ["email"], name: "index_users_on_email", unique: true
   end
 
   add_foreign_key "abuse_reports", "artifacts", on_delete: :cascade
+  add_foreign_key "api_tokens", "users", on_delete: :cascade
   add_foreign_key "artifacts", "users", on_delete: :nullify
   add_foreign_key "comments", "artifacts", on_delete: :cascade
 end

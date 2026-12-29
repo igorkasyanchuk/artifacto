@@ -50,7 +50,8 @@ module ArtifactApi
       render json: { error: "invalid edit token" }, status: :unauthorized
     end
 
-    def bearer_token = request.headers["Authorization"].to_s[/\ABearer (.+)\z/, 1]
+    # Any case: a "bearer" we failed to recognise would publish anonymously.
+    def bearer_token = request.headers["Authorization"].to_s[/\ABearer (.+)\z/i, 1]
 
     def too_many_requests
       render json: { error: "rate limit exceeded" }, status: :too_many_requests

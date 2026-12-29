@@ -14,7 +14,8 @@ class PurgeCdnCacheJob < ApplicationJob
     url = "https://#{slug}.#{content_host}/"
     uri = URI("https://api.cloudflare.com/client/v4/zones/#{zone}/purge_cache")
 
-    response = Net::HTTP.post(uri, { files: [ url ] }.to_json,
+    # The edge keys on the query string, so the admin cards' preview is a second copy.
+    response = Net::HTTP.post(uri, { files: [ url, "#{url}?preview=1" ] }.to_json,
       "Authorization" => "Bearer #{token}", "Content-Type" => "application/json")
 
     Rails.logger.warn("CDN purge failed for #{slug}: #{response.code}") unless response.is_a?(Net::HTTPSuccess)

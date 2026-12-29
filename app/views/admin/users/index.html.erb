@@ -4,13 +4,21 @@
   <%= render "admin/nav" %>
 
   <table>
-    <tr><th>Email</th><th>Role</th><th>Artifacts</th><th>Joined</th><th></th></tr>
+    <tr><th>Email</th><th>Role</th><th>Artifacts</th><th>Joined</th><th>Max expiration, days</th><th></th></tr>
     <% @users.each do |user| %>
       <tr>
         <td><%= user.email %></td>
         <td><%= user.role %></td>
         <td><%= user.artifacts_count %></td>
         <td><%= user.created_at.to_date %></td>
+        <td>
+          <%= form_with url: admin_user_path(user), method: :patch, scope: :user, class: "ttl-form" do |form| %>
+            <%= form.number_field :max_ttl_days, value: user.max_ttl_days, id: "max_ttl_days_#{user.id}",
+                  min: 1, max: User::MAX_TTL_DAYS, placeholder: Artifact.max_ttl_days.to_s,
+                  aria: { label: "Max expiration for #{user.email}, in days" } %>
+            <button>Save</button>
+          <% end %>
+        </td>
         <td>
           <% if user == current_user %>
             <span class="note">you</span>
@@ -24,4 +32,25 @@
       </tr>
     <% end %>
   </table>
+  <p class="note">
+    An empty max expiration means the usual <%= Artifact.max_ttl_days %> days. It applies to artifacts published
+    from then on, and to every update or extension of the ones the account already has.
+  </p>
+
+  <h2>Add a user</h2>
+  <%= form_with url: admin_users_path, scope: :user do |form| %>
+    <div class="grid">
+      <div><%= form.label :email %><%= form.email_field :email, required: true, autocomplete: "off" %></div>
+      <div>
+        <%= form.label :password %>
+        <%= form.password_field :password, required: true, autocomplete: "new-password",
+              minlength: Devise.password_length.min, maxlength: Devise.password_length.max %>
+      </div>
+      <div>
+        <%= form.label :max_ttl_days, "max expiration, days" %>
+        <%= form.number_field :max_ttl_days, min: 1, max: User::MAX_TTL_DAYS, placeholder: Artifact.max_ttl_days.to_s %>
+      </div>
+    </div>
+    <p class="stack"><button class="primary">Create user</button></p>
+  <% end %>
 </div>
