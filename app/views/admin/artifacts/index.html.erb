@@ -1,10 +1,16 @@
+<% content_for :title, "Artifacts — Admin" %>
 <div class="wrap">
   <h1>Artifacts</h1>
   <%= render "admin/nav" %>
 
+  <p class="view-switch note">
+    <%= link_to_unless @view == "cards", "cards", admin_artifacts_path %> /
+    <%= link_to_unless @view == "table", "table", admin_artifacts_path(view: "table") %>
+  </p>
+
   <h2>Reported (<%= @reported.size %>)</h2>
-  <%= render "table", artifacts: @reported %>
+  <%= render @view, artifacts: @reported %>
 
   <h2>Recent</h2>
-  <%= render "table", artifacts: @recent %>
+  <%= render @view, artifacts: @recent %>
 </div>

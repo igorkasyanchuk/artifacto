@@ -16,7 +16,7 @@ gem "turbo-rails"
 gem "stimulus-rails"
 
 # Markdown artifacts are rendered server-side, then sanitized
-gem "commonmarker", "~> 2.0"
+gem "commonmarker", "~> 3.1"
 
 # Use Active Model has_secure_password [https://guides.rubyonrails.org/active_model_basics.html#securepassword]
 gem "bcrypt", "~> 3.1.7"
@@ -29,7 +29,7 @@ gem "sidekiq", "~> 8.0"
 gem "sidekiq-cron", "~> 2.0"
 
 # Backs Rails.cache, which is what ActionController::RateLimiting counts into.
-gem "redis", "~> 5.4"
+gem "redis", "~> 6.1"
 
 # Reduces boot times through caching; required in config/boot.rb
 gem "bootsnap", require: false
@@ -69,5 +69,5 @@ end
 gem "devise", "~> 5.0", ">= 5.0.4"
 
 # Error tracking. Sends exceptions to Bugsink (Sentry-compatible) when SENTRY_DSN is set.
-gem "sentry-rails", "~> 5.28"
-gem "sentry-sidekiq", "~> 5.28"
+gem "sentry-rails", "~> 7.3"
+gem "sentry-sidekiq", "~> 7.3"

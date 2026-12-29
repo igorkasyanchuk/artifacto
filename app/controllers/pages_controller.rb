@@ -13,7 +13,8 @@ class PagesController < ApplicationController
 
   def home
     @max_mb = (Artifact.max_bytes / 1.megabyte.to_f).round
-    @ttl_days = Artifact.default_ttl_days
+    @ttl_days = Artifact.default_ttl_days(current_user)
+    @max_ttl_days = Artifact.max_ttl_days(current_user)
   end
 
   # The skill file ships in the repo, but an agent that downloads it needs the
@@ -30,6 +31,12 @@ class PagesController < ApplicationController
       .gsub(SKILL_ORIGIN, request.base_url)
 
     send_data body, type: "text/markdown; charset=utf-8", disposition: "attachment", filename: "SKILL.md"
+  end
+
+  def help
+    @max_mb = (Artifact.max_bytes / 1.megabyte.to_f).round
+    @ttl_days = Artifact.default_ttl_days
+    @max_ttl_days = Artifact.max_ttl_days
   end
 
   # Where abuse reports and legal notices go. Unset, the page points at the

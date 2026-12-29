@@ -1,7 +1,7 @@
 # Artifacto
 
 Drop a self-contained HTML (or Markdown) file, get a public link. No account, no
-login. The link expires after 14 days.
+login. The link expires after 14 days. A running instance explains itself at `/help`.
 
 ![An artifact page with the wrapper bar and three comment pins](docs/screenshot.png)
 
@@ -180,7 +180,7 @@ reversible IPs.
 | Variable | Default | Example | Purpose |
 |---|---|---|---|
 | `MAX_UPLOAD_BYTES` | `5242880` | `10485760` | Hard upload limit |
-| `DEFAULT_TTL_DAYS` | `14` | `14` | Default lifetime, 1–30 allowed |
+| `DEFAULT_TTL_DAYS` | `14` | `14` | Default lifetime, 1–30 allowed. An account's max expiration (`/admin/users`) can raise or lower the ceiling for that account |
 | `ARTIFACT_CACHE_SECONDS` | `300` | `0` | How long a served artifact stays fresh in browsers and at the edge. A `PUT` keeps the URL, so this is also how long a reader can keep seeing the previous version after an update. `0` forces revalidation on every view, answered by the ETag with a 304 |
 | `ADMIN_EMAIL` | `admin@example.com` | `you@example.com` | The admin `bin/rails db:seed` creates, with `ADMIN_PASSWORD`. Seeding sets the password every run, so it also recovers a lost one |
 | `ABUSE_EMAIL` | unset | `abuse@example.com` | Optional. Contact shown on `/terms` for abuse reports, takedown and privacy requests. Unset, the contact section and every mention of an address are left out, and the page points at the Report form alone |
@@ -360,24 +360,39 @@ documents both.
 `user` (the default) and `admin`, and only `admin` gets past
 `Admin::BaseController`. Everyone else is redirected to `/`.
 
-There is no public signup and no password reset: accounts exist only to gate
-`/admin`, so both would be unauthenticated, unrate-limited endpoints buying
-nothing. `/users/sign_in` is the only Devise route.
+There is no public signup and no password reset: publishing needs no account, so
+both would be unauthenticated, unrate-limited endpoints buying nothing.
+`/users/sign_in` is the only Devise route, linked as **sign in** in the landing
+page's footer. Admins land on `/admin` after it, everyone else on `/account`.
+`/admin/help` explains the area to whoever runs it.
 
 - `bin/rails db:seed` creates `ADMIN_EMAIL`, or resets its password if the
   address already has an account, and makes it an admin. `bin/docker-entrypoint`
   runs it as part of `db:prepare` the first time the database is created.
-- Later accounts come from the console: `User.create!(email:, password:)`, then
-  promote from `/admin/users` if they need it.
+- Later accounts come from **Add a user** on `/admin/users`, always as a plain
+  user; promoting is a second click.
 - `/admin` is a dashboard: artifact, user, engagement, moderation and storage counters,
   plus a 14-day bar of new artifacts.
-- `/admin/users` lists every account with its artifact count and flips roles.
-  An admin cannot demote themselves, so the last one out cannot lock the door.
-- `/admin/artifacts` and `/admin/comments` are unchanged apart from the new auth.
+- `/admin/users` lists every account with its artifact count, flips roles and sets
+  **max expiration**, the longest lifetime that account's artifacts may have
+  (`users.max_ttl_days`, 1–3650, empty for the usual 30). An admin cannot demote
+  themselves, so the last one out cannot lock the door.
+- `/admin/artifacts` shows cards with a small preview, or a table with
+  `?view=table`. Previews are framed with `sandbox=""`, so no upload can run a
+  script on the page abuse is handled from, and asked for with `?preview=1`, so
+  they are not counted as views.
 
-`artifacts.user_id` is wired to `users` but nothing sets it yet — uploads come in
-over the token API, so **Have published** and **Top creators** stay at zero until
-creation learns to attribute.
+### API tokens
+
+Optional. A signed-in user creates them on `/account` and sends one as
+`Authorization: Bearer art_…` on `POST /api/v1/artifacts`; the artifact then belongs
+to the account (`artifacts.user_id`) and the account's max expiration applies, on
+that upload and on every later update or extension. Only a SHA-256 of the token is
+stored, so it is shown once. An unknown or revoked token is a 401, never a silent
+anonymous upload. Uploading from the landing page while signed in is attributed the
+same way, through the session and its CSRF token.
+
+An API token is not an edit token: changing an artifact still takes its own.
 
 ### Moderation
 
@@ -446,15 +461,16 @@ faster than you will read the mail, so response time is an operational requireme
 There are none, deliberately. Artifacts live at most 30 days and the agent that
 produced one can produce it again.
 
-If that stops being true — accounts land in phase 3, and a dashboard people log
-into is a thing worth being able to restore — object storage is where the
-Postgres dumps would go: <https://secure.backblaze.com/b2_buckets.htm>.
+That stops being true once accounts matter to you: a raised max expiration keeps an
+artifact for up to ten years, and accounts and API tokens cannot be produced again.
+Object storage is where the Postgres dumps would go:
+<https://secure.backblaze.com/b2_buckets.htm>.
 
 ## Not built yet
 
-- Accounts and a dashboard (`artifacts.user_id` is already there). Until then the
-  edit token is shown exactly once and cannot be recovered: lose it and the link
-  is permanent and unchangeable until it expires.
+- A list of your own artifacts on `/account`, and editing them without the edit
+  token. Until then that token is shown exactly once and cannot be recovered: lose
+  it and the link is permanent and unchangeable until it expires.
 - Owner controls on the wrapper page. Extending expiry and deleting are API-only,
   so anyone holding the edit token has to reach for `curl`.
 - Threaded replies. Comments sharing an anchor render as one thread; there is no

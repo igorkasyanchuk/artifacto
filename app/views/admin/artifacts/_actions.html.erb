@@ -1,0 +1,8 @@
+<% if artifact.blocked? %>
+  <span class="warn">blocked</span>
+<% else %>
+  <%= button_to "Block", block_admin_artifact_path(artifact.slug), method: :post,
+        form: { data: { turbo_confirm: "Block this artifact and refuse its bytes from now on?" } } %>
+<% end %>
+<%= button_to "Delete", admin_artifact_path(artifact.slug), method: :delete,
+      form: { data: { turbo_confirm: "Delete this artifact for good?" } } %>

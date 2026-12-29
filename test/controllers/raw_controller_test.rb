@@ -118,6 +118,13 @@ class RawControllerTest < ActionDispatch::IntegrationTest
     assert_equal 1, @artifact.reload.view_count
   end
 
+  test "an admin card's preview is not a view" do
+    get_artifact @artifact, params: { preview: 1 }
+
+    assert_response :success
+    assert_equal 0, @artifact.reload.view_count
+  end
+
   private
     def get_artifact(artifact, params: {}, headers: {})
       host! "#{artifact.slug}.#{Rails.configuration.x.content_host}"

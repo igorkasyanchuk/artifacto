@@ -36,6 +36,40 @@ class ArtifactTest < ActiveSupport::TestCase
     assert_equal Artifact.default_ttl_days, Artifact.create_from_source!(HTML).ttl_days
   end
 
+  test "an account's max expiration replaces the usual one, up or down" do
+    user = users(:member)
+
+    user.max_ttl_days = 90
+    assert_equal 90, Artifact.create_from_source!(HTML, ttl_days: 90, user: user).ttl_days
+    assert_raises(Artifact::InvalidSource) { Artifact.create_from_source!(HTML, ttl_days: 91, user: user) }
+    assert_equal Artifact.default_ttl_days, Artifact.create_from_source!(HTML, user: user).ttl_days
+
+    user.max_ttl_days = 3
+    assert_raises(Artifact::InvalidSource) { Artifact.create_from_source!(HTML, ttl_days: 4, user: user) }
+    assert_equal 3, Artifact.create_from_source!(HTML, user: user).ttl_days
+  end
+
+  test "markdown keeps its tables, task lists and line breaks" do
+    html = Artifact.create_from_source!(<<~MD, format: "markdown").source_html
+      one
+      two
+
+      | a | b |
+      |---|--:|
+      | 1 | 2 |
+
+      - [x] done
+
+      <table onclick="alert(1)"><tr><td>raw</td></tr></table>
+    MD
+
+    assert_match %r{one<br ?/?>}, html
+    assert_match %r{<td align="right">2</td>}, html
+    assert_match(/<input type="checkbox" checked="" disabled="">/, html)
+    assert_not_includes html, "onclick"
+    assert_not_includes html, "raw"
+  end
+
   test "markdown is rendered by us and never runs uploaded script" do
     artifact = Artifact.create_from_source!("# Title\n\n<script>alert(1)</script>\n\nhi", format: "markdown")
 

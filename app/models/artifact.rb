@@ -49,7 +49,11 @@ class Artifact < ApplicationRecord
   scope :without_content, -> { select(column_names - [ "content" ]) }
 
   def self.max_bytes = ENV.fetch("MAX_UPLOAD_BYTES", 5.megabytes).to_i
-  def self.default_ttl_days = ENV.fetch("DEFAULT_TTL_DAYS", 14).to_i
+
+  # An admin can raise or lower the ceiling for one account; everyone else, signed
+  # in or not, gets TTL_DAYS. The default never exceeds it.
+  def self.max_ttl_days(user = nil) = user&.max_ttl_days || TTL_DAYS.max
+  def self.default_ttl_days(user = nil) = [ ENV.fetch("DEFAULT_TTL_DAYS", 14).to_i, max_ttl_days(user) ].min
 
   # How long a served artifact stays fresh in browsers and at the edge. A PUT keeps
   # the URL, so every second here is a second a reader can still be looking at the
@@ -102,9 +106,13 @@ class Artifact < ApplicationRecord
     ActiveSupport::SecurityUtils.secure_compare(edit_token_digest, self.class.digest_token(token))
   end
 
+  # Reads user, so on a new record that has to be assigned first.
   def ttl_days=(days)
-    days = (days.presence || self.class.default_ttl_days).to_i
-    raise InvalidSource.new("expires_in_days must be between 1 and 30", :unprocessable_entity) unless TTL_DAYS.cover?(days)
+    days = (days.presence || self.class.default_ttl_days(user)).to_i
+    max = self.class.max_ttl_days(user)
+    unless days.between?(TTL_DAYS.min, max)
+      raise InvalidSource.new("expires_in_days must be between #{TTL_DAYS.min} and #{max}", :unprocessable_entity)
+    end
 
     self.expires_at = days.days.from_now
   end

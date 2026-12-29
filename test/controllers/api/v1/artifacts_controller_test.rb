@@ -110,6 +110,66 @@ module Api
         assert_operator artifact.expires_at, :>, 29.days.from_now
       end
 
+      test "an API token publishes under its account, with the account's limit" do
+        users(:member).update!(max_ttl_days: 90)
+        token = users(:member).api_tokens.create!(name: "ci")
+        headers = { "Authorization" => "Bearer #{token.plaintext}" }
+
+        post "/api/v1/artifacts", params: { source: HTML, expires_in_days: 90 }, headers: headers
+        assert_response :created
+        artifact = Artifact.find_by!(slug: response.parsed_body["slug"])
+        assert_equal users(:member), artifact.user
+        assert_equal 90, artifact.ttl_days
+        assert token.reload.last_used_at
+
+        post "/api/v1/artifacts", params: { source: HTML, expires_in_days: 91 }, headers: headers
+        assert_response :unprocessable_entity
+        assert_match "between 1 and 90", response.parsed_body["error"]
+
+        # The limit is the artifact's owner's, so the edit token alone keeps it.
+        edit = { "Authorization" => "Bearer #{Artifact.create_from_source!(HTML, user: users(:member)).edit_token}" }
+        patch "/api/v1/artifacts/#{Artifact.last.slug}/extend", params: { expires_in_days: 90 }, headers: edit
+        assert_response :success
+      end
+
+      test "an unknown or revoked API token is refused, an empty one is anonymous" do
+        assert_no_difference "Artifact.count" do
+          post "/api/v1/artifacts", params: { source: HTML }, headers: { "Authorization" => "Bearer art_nope" }
+        end
+        assert_response :unauthorized
+        assert_equal "invalid API token", response.parsed_body["error"]
+
+        # What curl sends when the skill's $ARTIFACTO_TOKEN is unset.
+        post "/api/v1/artifacts", params: { source: HTML }, headers: { "Authorization" => "Bearer " }
+        assert_response :created
+        assert_nil Artifact.last.user
+      end
+
+      test "an API token is not an edit token" do
+        artifact = Artifact.create_from_source!(HTML, user: users(:member))
+        token = users(:member).api_tokens.create!(name: "ci")
+
+        delete "/api/v1/artifacts/#{artifact.slug}", headers: { "Authorization" => "Bearer #{token.plaintext}" }
+        assert_response :unauthorized
+      end
+
+      test "the session publishes only with a CSRF token" do
+        ActionController::Base.allow_forgery_protection = true
+        sign_in users(:member)
+
+        post "/api/v1/artifacts", params: { source: HTML }
+        assert_response :created
+        assert_nil Artifact.last.user
+
+        get "/"
+        csrf = css_select("meta[name=csrf-token]").first["content"]
+        post "/api/v1/artifacts", params: { source: HTML }, headers: { "X-CSRF-Token" => csrf }
+        assert_response :created
+        assert_equal users(:member), Artifact.last.user
+      ensure
+        ActionController::Base.allow_forgery_protection = false
+      end
+
       test "delete removes it for good" do
         artifact = Artifact.create_from_source!(HTML)
 

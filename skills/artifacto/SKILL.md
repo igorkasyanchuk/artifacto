@@ -13,7 +13,8 @@ Uploads one self-contained file and returns a public URL. No account, no login.
   error and the page silently falls back, so use system font stacks, or inline the
   face as a `@font-face` `data:` URI. Habits carried over from other artifact
   hosts, which do allow a font CDN, break here.
-- **Lifetime:** 14 days by default, 1–30 allowed. Extendable.
+- **Lifetime:** 14 days by default, 1–30 allowed. Extendable. An account can have a
+  different maximum, see `ARTIFACTO_TOKEN` below.
 - **Sandbox:** artifacts cannot make network requests unless uploaded with
   `allow_network=true`, and can never submit a form, open a new tab, offer a
   download, or link to an external site. Build the page to stand on its own —
@@ -60,10 +61,17 @@ both fail silently in one: every asset is inline, and nothing links out.
 
 ```bash
 curl -sS -w '\n%{http_code}\n' "${ARTIFACTO_URL:-https://artifacto.igorkasyanchuk.com}/api/v1/artifacts" \
+  -H "Authorization: Bearer $ARTIFACTO_TOKEN" \
   -F "file=@report.html" \
   -F "title=Q3 report" \
   -F "expires_in_days=14"
 ```
+
+`ARTIFACTO_TOKEN` is optional: an API token (`art_…`) the user creates on the
+instance's `/account` page. With it the artifact belongs to their account and gets
+the account's expiration limit. Leave the header as it is when the variable is
+unset — an empty one publishes anonymously. It is not an edit token, and every
+other call below takes the artifact's own.
 
 Every failure answers with a JSON body explaining itself, so keep it visible: `-f`
 discards that body and leaves nothing but an exit code to guess from.
@@ -408,10 +416,10 @@ the artifact has a PIN, in which case pass `-H "Authorization: Bearer $TOKEN"`.
 
 | Status | Meaning |
 |---|---|
-| 401 | Wrong or missing edit token |
+| 401 | Wrong or missing edit token; on a create, an `ARTIFACTO_TOKEN` that is unknown or revoked — ask the user for a new one rather than publishing without it |
 | 404 | No such artifact |
 | 410 | Expired and deleted — upload a fresh one |
 | 413 | Over 5 MB — inline fewer or smaller images |
-| 422 | Empty body, invalid UTF-8, or `expires_in_days` outside 1–30; for state, a body that is not `{"state": {…}}`, a bad key, or over 64 KB |
+| 422 | Empty body, invalid UTF-8, or `expires_in_days` outside 1–30 or the account's own limit; for state, a body that is not `{"state": {…}}`, a bad key, or over 64 KB |
 | 429 | Rate limited — wait, do not retry in a loop |
 | 451 | Blocked: taken down after an abuse report, or byte-identical to something already taken down |

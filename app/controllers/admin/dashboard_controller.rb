@@ -3,5 +3,7 @@ module Admin
     def show
       @stats = Stats.new
     end
+
+    def help = nil
   end
 end

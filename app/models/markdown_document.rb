@@ -22,9 +22,22 @@ module MarkdownDocument
     img { max-width: 100%; height: auto; }
   CSS
 
+  # Spelled out because commonmarker 3 dropped its GitHub-style defaults. No syntax
+  # highlighter: it colours through style attributes, which the sanitizer removes.
+  MARKDOWN = Commonmarker.new(options: {
+    render: { unsafe: false, hardbreaks: true, github_pre_lang: true, escaped_char_spans: true },
+    extension: { strikethrough: true, table: true, autolink: true, tasklist: true, shortcodes: true, header_ids: "" }
+  })
+
+  # Rails' default allowlist has no tables and no task-list boxes, so both used to
+  # come out as loose text. Safe to add: raw HTML is already gone at this point, so
+  # the only ones left are those the renderer wrote.
+  TAGS = (Rails::HTML5::SafeListSanitizer.allowed_tags + %w[table thead tbody tr th td input]).freeze
+  ATTRIBUTES = (Rails::HTML5::SafeListSanitizer.allowed_attributes + %w[align type checked disabled]).freeze
+
   def self.render(source, title: nil)
-    body = Commonmarker.to_html(source, options: { render: { unsafe: false } })
-    body = ActionController::Base.helpers.sanitize(body)
+    body = MARKDOWN.to_html(source)
+    body = ActionController::Base.helpers.sanitize(body, tags: TAGS, attributes: ATTRIBUTES)
     heading = title.presence || "Artifact"
 
     <<~HTML

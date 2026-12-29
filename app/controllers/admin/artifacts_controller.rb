@@ -1,8 +1,12 @@
 module Admin
   class ArtifactsController < BaseController
     def index
-      @reported = Artifact.joins(:abuse_reports).merge(AbuseReport.pending).distinct.order(created_at: :desc)
-      @recent = Artifact.order(created_at: :desc).limit(50)
+      # Without the bodies: neither view reads them, and fifty rows of them is a lot
+      # of memory to spend on a list.
+      artifacts = Artifact.without_content.includes(:user).order(created_at: :desc)
+      @reported = artifacts.where(id: AbuseReport.pending.select(:artifact_id))
+      @recent = artifacts.limit(50)
+      @view = params[:view] == "table" ? "table" : "cards"
     end
 
     def block

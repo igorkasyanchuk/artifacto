@@ -23,15 +23,21 @@ Rails.application.routes.draw do
   get "/robots.txt", to: "pages#robots", as: :app_robots
   get "/skill", to: "pages#skill", as: :skill
   get "/terms", to: "pages#terms", as: :terms
+  get "/help", to: "pages#help", as: :help
   get "/manifest", to: "rails/pwa#manifest", as: :pwa_manifest, defaults: { format: :json }
 
   get  "/a/:slug",        to: "artifacts#show",         as: :artifact
   post "/a/:slug/unlock", to: "artifacts#unlock",       as: :unlock_artifact
   post "/a/:slug/report", to: "abuse_reports#create",   as: :report_artifact
 
+  resource :account, only: :show do
+    resources :tokens, only: %i[create destroy], controller: "api_tokens"
+  end
+
   namespace :admin do
     root to: "dashboard#show"
-    resources :users, only: %i[index update]
+    get "help", to: "dashboard#help"
+    resources :users, only: %i[index create update]
     resources :artifacts, only: %i[index destroy], param: :slug do
       post :block, on: :member
     end

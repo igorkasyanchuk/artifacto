@@ -1,0 +1,28 @@
+<div class="cards">
+  <% artifacts.each do |artifact| %>
+    <article class="card">
+      <%# sandbox="" on purpose: tighter than the wrapper's frame, with no scripts at
+          all. This is where abuse gets handled, so one upload with an endless loop or
+          an alert() must not be able to take the page down. A page that draws itself
+          with JavaScript therefore previews blank; open it to see it. %>
+      <div class="thumb">
+        <% if artifact.blocked? || artifact.expired? || artifact.pin? %>
+          <span class="note"><%= artifact.blocked? ? "blocked" : artifact.expired? ? "expired" : "PIN locked" %></span>
+        <% else %>
+          <iframe src="<%= artifact.content_url(base: request.base_url) %>?preview=1" sandbox="" loading="lazy"
+                  tabindex="-1" aria-hidden="true" title="Preview"></iframe>
+        <% end %>
+        <%# Over the frame, which would swallow the click. The title below is the same
+            link for keyboards and screen readers. %>
+        <a href="<%= artifact_path(artifact.slug) %>" tabindex="-1" aria-hidden="true"></a>
+      </div>
+      <div class="card-body">
+        <%= link_to artifact.title.presence || "Untitled", artifact_path(artifact.slug), class: "card-title" %>
+        <span class="note"><%= artifact.format %> · <%= number_to_human_size artifact.byte_size %> · <%= pluralize artifact.view_count, "view" %></span>
+        <span class="note">expires <%= artifact.expires_at.to_date %></span>
+        <span class="note"><%= artifact.user&.email || [ "anonymous", artifact.creator_ip_hash&.first(12) ].compact.join(" · ") %></span>
+        <div class="card-actions"><%= render "actions", artifact: artifact %></div>
+      </div>
+    </article>
+  <% end %>
+</div>
