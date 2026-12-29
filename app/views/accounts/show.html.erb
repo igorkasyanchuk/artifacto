@@ -47,7 +47,10 @@
     </table>
   <% end %>
 
-  <%= form_with url: account_tokens_path, class: "token-form stack" do |form| %>
+  <%# No Turbo: when a deploy has changed the stylesheet since this page was opened,
+      Turbo loads the page after the redirect twice, and the token in the flash is
+      spent on the load nobody sees. %>
+  <%= form_with url: account_tokens_path, class: "token-form stack", data: { turbo: false } do |form| %>
     <div>
       <%= form.label :name, "new token name" %>
       <%= form.text_field :name, required: true, maxlength: ApiToken::MAX_NAME, placeholder: "laptop, CI, claude code…" %>

@@ -22,6 +22,7 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes ApiToken.last.attributes.values, token
 
     get account_path
+    assert_select "form.token-form[data-turbo=false]", 1, "a Turbo reload would spend the flash unseen"
     assert_select ".result", false
     assert_not_includes response.body, token
   end

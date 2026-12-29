@@ -133,7 +133,7 @@ module Api
       end
 
       test "an unknown or revoked API token is refused, an empty one is anonymous" do
-        [ "Bearer art_nope", "bearer art_nope" ].each do |authorization|
+        [ "Bearer art_nope", "bearer art_nope", "art_nope", "Token art_nope" ].each do |authorization|
           assert_no_difference "Artifact.count" do
             post "/api/v1/artifacts", params: { source: HTML }, headers: { "Authorization" => authorization }
           end
@@ -141,10 +141,13 @@ module Api
           assert_equal "invalid API token", response.parsed_body["error"]
         end
 
-        # What curl sends when the skill's $ARTIFACTO_TOKEN is unset.
-        post "/api/v1/artifacts", params: { source: HTML }, headers: { "Authorization" => "Bearer " }
-        assert_response :created
-        assert_nil Artifact.last.user
+        # What curl sends when the skill's $ARTIFACTO_TOKEN is unset, and what a browser
+        # adds to every request when the whole instance sits behind basic auth.
+        [ "Bearer ", "Basic dXNlcjpwYXNz" ].each do |authorization|
+          post "/api/v1/artifacts", params: { source: HTML }, headers: { "Authorization" => authorization }
+          assert_response :created
+          assert_nil Artifact.last.user
+        end
       end
 
       test "an API token is not an edit token" do

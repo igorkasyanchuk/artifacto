@@ -72,6 +72,13 @@ COPY --chown=rails:rails --from=build /rails /rails
 # Entrypoint prepares the database.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]
 
+# Thruster's cache is out of reach of PurgeCdnCacheJob: it went on serving a blocked or
+# deleted artifact, and handed the old copy back to an edge that had just been purged.
+# Its request log prints query strings, so also the ?k= and ?t= that open a PIN-locked
+# artifact; Rails logs the same requests with those filtered.
+ENV THRUSTER_CACHE_SIZE="0" \
+    THRUSTER_LOG_REQUESTS="0"
+
 # Start server via Thruster by default, this can be overwritten at runtime
 EXPOSE 80
 CMD ["./bin/thrust", "./bin/rails", "server"]

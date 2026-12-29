@@ -69,7 +69,8 @@ module Api
       private
         # Publishing needs no account, so no credentials is fine and stays anonymous.
         # A token that does not match is refused rather than ignored: publishing
-        # anonymously instead would quietly cost the caller their expiry limit.
+        # anonymously instead would quietly cost the caller their expiry limit. Hence
+        # the second look too, for an account token sent without "Bearer" in front.
         #
         # The landing page's form has no token, only the session. This API skips
         # forgery protection, so the session counts only with a valid CSRF token, and
@@ -77,8 +78,10 @@ module Api
         # reason. Asked only of a request that sends the header: verified_request?
         # raises on "Origin: null", which an anonymous upload from a local file has.
         def load_uploader
-          if bearer_token
-            @uploader = ApiToken.authenticate(bearer_token)&.user
+          token = bearer_token || request.headers["Authorization"].to_s[/\b#{ApiToken::PREFIX}\w*/o]
+
+          if token
+            @uploader = ApiToken.authenticate(token)&.user
             render json: { error: "invalid API token" }, status: :unauthorized if @uploader.nil?
           elsif request.x_csrf_token && current_user
             return @uploader = current_user if verified_request?
